@@ -1,12 +1,6 @@
 /* MODAL */
 
 .points-modal{
-  position:fixed;
-  inset:0;
-  display:none;
-  justify-content:center;
-  align-items:center;
-  background:rgba(0,0,0,0.70);
   z-index:9999;
 }
 

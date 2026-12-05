@@ -6,7 +6,8 @@
 .market-modal,
 .item-modal,
 .skills-modal,
-.points-modal{
+.points-modal,
+.attributes-modal{
   position:fixed;
   inset:0;
   background:rgba(0,0,0,0.7);

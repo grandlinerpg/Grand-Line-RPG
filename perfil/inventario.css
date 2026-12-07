@@ -164,7 +164,7 @@
   transform:scale(1.01);
 }
 
-.inventory-item-top,
+.inventory-item-top{
   display:flex;
   align-items:center;
   gap:10px;

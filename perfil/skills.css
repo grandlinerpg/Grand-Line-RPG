@@ -102,30 +102,7 @@
 ========================= */
 
 .skills-list{
-  display:flex;
-  flex-direction:column;
-  gap:8px;
   height:330px;
-  overflow-y:auto;
-  overflow-x:hidden;
-  padding-right:5px;
-}
-
-.skills-list::-webkit-scrollbar{
-  width:6px;
-}
-
-.skills-list::-webkit-scrollbar-track{
-  background:transparent;
-}
-
-.skills-list::-webkit-scrollbar-thumb{
-  background:rgba(246,211,101,0.25);
-  border-radius:999px;
-}
-
-.skills-list::-webkit-scrollbar-thumb:hover{
-  background:rgba(246,211,101,0.45);
 }
 
 /* =========================

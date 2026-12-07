@@ -35,24 +35,6 @@
 }
 
 
-/* TOPO */
-
-.window-top{
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  margin-bottom:18px;
-}
-
-.window-top h1{
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  text-align:center;
-  margin:0;
-  line-height:1;
-  font-size:26px;
-}
-
 /* FECHAR */
 
 .points-modal .distribuir-close-btn,

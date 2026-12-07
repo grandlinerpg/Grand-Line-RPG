@@ -228,6 +228,7 @@
   font-weight:bold;
 }
 
+
 /* =========================
    ITEM ABERTO
 ========================= */
@@ -433,35 +434,25 @@
 
 #market-list .inventory-text{
   flex:1;
-  min-width:0;
 }
 
 #market-list .inventory-name-qty{
   width:100%;
-  display:flex;
-  align-items:center;
 }
 
 #market-list .inventory-name{
   flex:1;
-  min-width:0;
-  overflow:hidden;
-  white-space:nowrap;
-  text-overflow:ellipsis;
 }
 
 #market-list .inventory-qty{
   margin-left:auto;
-  flex-shrink:0;
   width:auto;
   height:auto;
   background:none;
   border:none;
   padding:0;
-  color:#f6d365;
   font-family:'Cinzel', serif;
   font-size:13px;
-  font-weight:bold;
 }
 
 /* =========================

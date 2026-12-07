@@ -34,30 +34,6 @@
 }
 
 /* =========================
-   BOTÃO FECHAR
-========================= */
-#close-ficha{
-  position:absolute;
-  top:10px;
-  right:15px;
-  background:none;
-  border:none;
-  padding:0;
-  width:auto;
-  height:auto;
-  color:#f6d365;
-  font-size:30px;
-  line-height:1;
-  cursor:pointer;
-  transition:.3s;
-}
-
-#close-ficha:hover{
-  transform:scale(1.1);
-  color:#fff;
-}
-
-/* =========================
    IMAGEM SKILL 3:2
 ========================= */
 .ficha-img{

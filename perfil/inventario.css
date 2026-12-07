@@ -24,7 +24,7 @@
   z-index:2000;
 }
 
-.item-modal{
+.-modal{
   z-index:3000;
 }
 
@@ -145,7 +145,8 @@
 }
 
 /* ITEM */
-.inventory-item{
+.inventory-item,
+.skill-item{
   background:rgba(255,255,255,0.05);
   border:1px solid rgba(255,215,120,0.15);
   border-radius:10px;
@@ -158,11 +159,12 @@
   align-items:center;
 }
 
-.inventory-item:hover{
+.inventory-item:hover,
+.skill-item:hover{
   transform:scale(1.01);
 }
 
-.inventory-item-top{
+.inventory-item-top,
   display:flex;
   align-items:center;
   gap:10px;

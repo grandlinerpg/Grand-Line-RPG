@@ -424,7 +424,6 @@
 .market-btn{
   min-width:110px;
   padding:10px 12px;
-  border:none;
   border-radius:10px;
   cursor:pointer;
   background:linear-gradient(
@@ -516,19 +515,6 @@
   margin-right:8px;
 }
 
-
-#market-quantity-select{
-  width:60px;
-  height:42px;
-  padding:12px;
-  border-radius:10px;
-  border:1px solid rgba(246,211,101,0.3);
-  background:rgba(0,0,0,0.6);
-  color:#f6d365;
-  font-family:'Cinzel',serif;
-  font-size:14px;
-  text-align:center;
-}
 
 /* =========================
    CONFIRMAÇÃO COMPRA
@@ -663,7 +649,10 @@
   font-size: 14px;
 }
 
-#market-quantity-select {
+#market-quantity-select{
+  width:60px;
+  height:42px;
+  text-align:center;
   background: #1a1a1a;
   color: #f6d365;
   border: 1px solid rgba(246, 211, 101, 0.4);

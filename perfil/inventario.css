@@ -193,7 +193,6 @@
   min-width:0;
 }
 
-
 .inventory-name-qty{
   display:flex;
   align-items:center;
@@ -201,7 +200,6 @@
   min-width:0;
   max-width:100%;
 }
-
 
 .inventory-name{
   color:#f6d365;
@@ -212,7 +210,6 @@
   text-overflow:ellipsis;
   min-width:0;
 }
-
 
 .inventory-qty{
   flex-shrink:0;
@@ -264,7 +261,7 @@
   color:#f6d365;
   font-family:'Cinzel', serif;
   margin:0;
-  padding:0 20px; /* espaço para o botão de fechar */
+  padding:0 20px;
   line-height:1.2;
   word-break:break-word;
 }
@@ -511,10 +508,6 @@
 #confirm-skill-modal{
   z-index: 99999;
 }
-
-/* =========================
-   RESULTADO
-========================= */
 
 #result-modal{
   z-index: 6000;

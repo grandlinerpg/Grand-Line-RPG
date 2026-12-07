@@ -55,7 +55,8 @@
 ========================= */
 
 .inventory-header,
-.skills-header{
+.skills-header,
+.window-top{
   display:flex;
   align-items:center;
   justify-content:center;
@@ -63,7 +64,8 @@
 }
 
 .inventory-header h2,
-.skills-header h2{
+.skills-header h2,
+.window-top h1{
   color:#f6d365;
   font-family:'Cinzel', serif;
   text-align:center;

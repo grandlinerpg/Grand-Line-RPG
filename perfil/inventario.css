@@ -319,30 +319,15 @@
   box-shadow:0 0 12px rgba(246,211,101,.18);
 }
 
-#sell-modal .item-actions{
-  margin-top:0px;
-}
-
+#sell-modal .item-actions,
 #ficha-modal .item-actions{
   margin-top:0px;
 }
 
-#confirm-modal .item-actions{
-  margin-top:20px;
-}
-
-#market-confirm-modal .item-actions{
-  margin-top:20px;
-}
-
-#market-sucess-modal .item-actions{
-  margin-top:20px;
-}
-
-#messsage-modal .item-actions{
-  margin-top:20px;
-}
-
+#confirm-modal .item-actions,
+#market-confirm-modal .item-actions,
+#market-sucess-modal .item-actions,
+#messsage-modal .item-actions,
 #result-modal .item-actions{
   margin-top:20px;
 }

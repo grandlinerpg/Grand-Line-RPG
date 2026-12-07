@@ -108,7 +108,8 @@
 ========================= */
 
 .inventory-list,
-.skills-list{
+.skills-list,
+#market-skills-list{
   display:flex;
   flex-direction:column;
   gap:8px;
@@ -119,23 +120,27 @@
 }
 
 .inventory-list::-webkit-scrollbar,
-.skills-list::-webkit-scrollbar{
+.skills-list::-webkit-scrollbar,
+#market-skills-list::-webkit-scrollbar{
   width:6px;
 }
 
 .inventory-list::-webkit-scrollbar-track,
-.skills-list::-webkit-scrollbar-track{
+.skills-list::-webkit-scrollbar-track,
+#market-skills-list::-webkit-scrollbar-track{
   background:transparent;
 }
 
 .inventory-list::-webkit-scrollbar-thumb,
-.skills-list::-webkit-scrollbar-thumb{
+.skills-list::-webkit-scrollbar-thumb,
+#market-skills-list::-webkit-scrollbar-thumb{
   background:rgba(246,211,101,0.25);
   border-radius:999px;
 }
 
 .inventory-list::-webkit-scrollbar-thumb:hover,
-.skills-list::-webkit-scrollbar-thumb:hover{
+.skills-list::-webkit-scrollbar-thumb:hover,
+#market-skills-list::-webkit-scrollbar-thumb:hover{
   background:rgba(246,211,101,0.45);
 }
 

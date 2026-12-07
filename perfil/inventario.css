@@ -312,17 +312,11 @@
 }
 
 .item-actions button:hover{
-
   background:rgba(246,211,101,.12);
-
   border-color:rgba(246,211,101,.7);
-
   color:#fff;
-
   transform:translateY(-1px);
-
   box-shadow:0 0 12px rgba(246,211,101,.18);
-
 }
 
 #sell-modal .item-actions{

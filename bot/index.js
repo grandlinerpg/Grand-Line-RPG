@@ -1,13 +1,18 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
-const express = require('express');  
-const axios = require('axios');  
-const cron = require('node-cron');           
-  
-// CONSTANTES E CONFIGURAÇÕES 
-const NUMERO_BOT = "5511918448331"; 
+const {
+    default: makeWASocket,
+    useMultiFileAuthState,
+    DisconnectReason,
+    fetchLatestBaileysVersion
+} = require('@whiskeysockets/baileys');
+const express = require('express');
+const axios = require('axios');
+const cron = require('node-cron');
+
+// CONSTANTES E CONFIGURAÇÕES
+const NUMERO_BOT = "5511918448331";
 const FIREBASE_URL = "https://grand-line-rpg-dcda9-default-rtdb.firebaseio.com";
 const RECOMPENSA_ARENA_SALDO = 5000;
-const RECOMPENSA_ARENA_EXP = 500; 
+const RECOMPENSA_ARENA_EXP = 500;
 
 const GRUPO_COLISEU = "120363411146386806@g.us";
 const GRUPO_QUIZ_JID = "120363409325935641@g.us";
@@ -44,7 +49,7 @@ function obterEmojiFaccao(faccao) {
     const faccaoLimpa = String(faccao).trim().toLowerCase();
     if (faccaoLimpa.includes('exército revolucionário') || faccaoLimpa.includes('exercito revolucionario')) return '⚔️';
     if (faccaoLimpa.includes('governo mundial')) return '⚓️';
-    if (faccaoLimpa.includes('piratas') || faccaoLimpa.includes('pirata')) return '🏴‍‍☠️';
+    if (faccaoLimpa.includes('piratas') || faccaoLimpa.includes('pirata')) return '🏴‍☠️';
     return '';
 }
 
@@ -90,8 +95,7 @@ const { handleMapaCommands } = require('./commands/mapa');
 const { handleLocalizacaoCommands } = require('./commands/localizacao');
 const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
-const { handleComboCommands } = require('./commands/combo'); 
-
+const { handleComboCommands } = require('./commands/combo');
 
 // SERVIDOR WEB + AUTO-PING
 const app = express();
@@ -112,51 +116,74 @@ app.listen(PORT, () => {
     }
 });
 
+// CONTROLE DE PAREAMENTO E RECONEXÃO
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let pairingRequested = false;
+let cronsAgendados = false;
+
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp() {
     const { state, saveCreds } = await useMultiFileAuthState('auth_info_baileys');
+    const { version } = await fetchLatestBaileysVersion();
 
     const sock = makeWASocket({
+        version,
         auth: state,
-        printQRInTerminal: false
+        browser: ['Ubuntu', 'Chrome', '22.04.4']
     });
 
     sock.ev.on('creds.update', saveCreds);
 
-    if (!sock.authState.creds.registered) {
-        setTimeout(async () => {
-            try {
-                const code = await sock.requestPairingCode(NUMERO_BOT);
-                console.log(`🔑 CÓDIGO DE PAREAMENTO: ${code}`);
-            } catch (err) {
-                console.error('[Pareamento] Erro:', err.message);
-            }
-        }, 5000);
-    }
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
 
-    sock.ev.on('connection.update', (update) => {
-        const { connection, lastDisconnect } = update;
+        if ((qr || connection === 'connecting') && !sock.authState.creds.registered && !pairingRequested) {
+            pairingRequested = true;
+            setTimeout(async () => {
+                try {
+                    const code = await sock.requestPairingCode(NUMERO_BOT);
+                    console.log(`🔑 CÓDIGO DE PAREAMENTO: ${code}`);
+                } catch (err) {
+                    pairingRequested = false;
+                    console.error('[Pareamento] Erro:', err.message);
+                }
+            }, 3000);
+        }
+
         if (connection === 'close') {
-            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
-            if (shouldReconnect) connectToWhatsApp();
+            pairingRequested = false;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+
+            if (shouldReconnect) {
+                await delay(10000);
+                connectToWhatsApp();
+            } else {
+                console.log('[Conexão] Sessão desconectada (loggedOut).');
+            }
         } else if (connection === 'open') {
+            pairingRequested = false;
             console.log('✅ [WhatsApp] Bot conectado!');
 
-            cron.schedule('0 21 * * *', () => {
-                console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
-                dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
-            }, {
-                scheduled: true,
-                timezone: "America/Sao_Paulo"
-            });
+            if (!cronsAgendados) {
+                cronsAgendados = true;
 
-            cron.schedule('0 2 * * 0', () => {
-                console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
-                executarResetAtividades(sock);
-            }, {
-                scheduled: true,
-                timezone: "America/Sao_Paulo"
-            });
+                cron.schedule('0 21 * * *', () => {
+                    console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
+                    dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
+                }, {
+                    scheduled: true,
+                    timezone: "America/Sao_Paulo"
+                });
+
+                cron.schedule('0 2 * * 0', () => {
+                    console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
+                    executarResetAtividades(sock);
+                }, {
+                    scheduled: true,
+                    timezone: "America/Sao_Paulo"
+                });
+            }
         }
     });
 
@@ -166,9 +193,9 @@ async function connectToWhatsApp() {
             const m = chatUpdate.messages[0];
             if (m.key.fromMe || !m.message) return;
 
-            const rawText = m.message.conversation || 
-                            m.message.extendedTextMessage?.text || 
-                            m.message.imageMessage?.caption || 
+            const rawText = m.message.conversation ||
+                            m.message.extendedTextMessage?.text ||
+                            m.message.imageMessage?.caption ||
                             m.message.videoMessage?.caption || '';
 
             const text = rawText.trim().toLowerCase();

@@ -120,18 +120,18 @@ app.listen(PORT, () => {
 
 // PERSISTÊNCIA DA SESSÃO BAILEYS NO FIREBASE RTDB (/baileys_auth)
 const BAILEYS_AUTH_NODE = 'baileys_auth';
-const INVALID_FIREBASE_KEY_CHARS = /[.#$[\]/]/g;
+const INVALID_FIREBASE_KEY_CHARS = /[.#$[\]/%]/g;
 
 function sanitizeFirebaseKey(key) {
-    if (!key || typeof key !== 'string') return '';
-    return encodeURIComponent(key.replace(INVALID_FIREBASE_KEY_CHARS, '_')).replace(/\./g, '%2E');
+    if (key === undefined || key === null) return '';
+    return String(key).replace(INVALID_FIREBASE_KEY_CHARS, '_').trim();
 }
 
 function serializeBaileysData(data) {
     if (data === undefined || data === null) return null;
     try {
         const jsonStr = JSON.stringify(data, BufferJSON.replacer);
-        if (!jsonStr) return null;
+        if (!jsonStr || jsonStr === 'null' || jsonStr === 'undefined') return null;
         return JSON.parse(jsonStr);
     } catch (err) {
         console.error('[Auth Firebase] Erro ao serializar dados:', err.message);
@@ -143,7 +143,7 @@ function deserializeBaileysData(data) {
     if (data === undefined || data === null) return null;
     try {
         const jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
-        if (!jsonStr || jsonStr === 'null') return null;
+        if (!jsonStr || jsonStr === 'null' || jsonStr === 'undefined') return null;
         return JSON.parse(jsonStr, BufferJSON.reviver);
     } catch (err) {
         console.error('[Auth Firebase] Erro ao desserializar dados:', err.message);
@@ -156,7 +156,9 @@ async function firebaseGetAuth(path) {
         const res = await axios.get(`${FIREBASE_URL}/${BAILEYS_AUTH_NODE}/${path}.json`);
         return res.data;
     } catch (err) {
-        console.error(`[Auth Firebase] Erro ao ler "${path}":`, err.message);
+        if (err.response?.status !== 404) {
+            console.error(`[Auth Firebase] Erro ao ler "${path}":`, err.message);
+        }
         return null;
     }
 }
@@ -169,7 +171,7 @@ async function firebasePutAuth(path, payload) {
     try {
         await axios.put(`${FIREBASE_URL}/${BAILEYS_AUTH_NODE}/${path}.json`, serialized);
     } catch (err) {
-        console.error(`[Auth Firebase] Erro ao salvar "${path}":`, err.message);
+        console.error(`[Auth Firebase] Erro ao salvar "${path}":`, err.response?.status || err.message);
     }
 }
 
@@ -177,13 +179,28 @@ async function firebaseDeleteAuth(path) {
     try {
         await axios.delete(`${FIREBASE_URL}/${BAILEYS_AUTH_NODE}/${path}.json`);
     } catch (err) {
-        console.error(`[Auth Firebase] Erro ao remover "${path}":`, err.message);
+        if (err.response?.status !== 404) {
+            console.error(`[Auth Firebase] Erro ao remover "${path}":`, err.message);
+        }
     }
 }
 
 async function clearFirebaseAuthState() {
     await firebaseDeleteAuth('creds');
     await firebaseDeleteAuth('keys');
+}
+
+function decodeAppStateSyncKey(value) {
+    if (!value || typeof value !== 'object') return value;
+    try {
+        const keyCls = proto?.Message?.AppStateSyncKeyData || proto?.Message?.AppSyncKeyData;
+        if (keyCls && typeof keyCls.fromObject === 'function') {
+            return keyCls.fromObject(value);
+        }
+    } catch (err) {
+        console.error('[Auth Firebase] Erro ao converter app-state-sync-key:', err.message);
+    }
+    return value;
 }
 
 async function useFirebaseAuthState() {
@@ -218,7 +235,7 @@ async function useFirebaseAuthState() {
                             const rawVal = await firebaseGetAuth(`keys/${safeType}/${safeId}`);
                             let value = deserializeBaileysData(rawVal);
                             if (value !== null && value !== undefined && type === 'app-state-sync-key') {
-                                value = proto.Message.AppSyncKeyData.fromObject(value);
+                                value = decodeAppStateSyncKey(value);
                             }
                             if (value !== null && value !== undefined) {
                                 data[id] = value;

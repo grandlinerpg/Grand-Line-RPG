@@ -83,7 +83,9 @@
 .inventory-close-btn,
 .close-item-x,
 .close-skills,
-#close-ficha{
+#close-ficha,
+.distribuir-close-btn,
+.attributes-close-btn{
   position:absolute;
   top:10px;
   right:15px;
@@ -102,7 +104,9 @@
 .inventory-close-btn:hover,
 .close-item-x:hover,
 .close-skills:hover,
-#close-ficha:hover{
+#close-ficha:hover,
+.distribuir-close-btn:hover,
+.attributes-close-btn:hover{
   transform:scale(1.1);
   color:#fff;
 }

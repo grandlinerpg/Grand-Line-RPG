@@ -1,10 +1,10 @@
-const { 
+const {
     default: makeWASocket,
-    DisconnectReason,
-    fetchLatestBaileysVersion,
     initAuthCreds,
     BufferJSON,
-    proto
+    proto,
+    DisconnectReason,
+    fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 const express = require('express');
 const axios = require('axios');
@@ -118,167 +118,146 @@ app.listen(PORT, () => {
     }
 });
 
-// PERSISTÊNCIA DA SESSÃO BAILEYS NO FIREBASE RTDB (/baileys_auth)
-const BAILEYS_AUTH_NODE = 'baileys_auth';
-const INVALID_FIREBASE_KEY_CHARS = /[.#$[\]/%]/g;
+// CONTROLE DE PAREAMENTO, RECONEXÃO E AUTENTICAÇÃO FIREBASE
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let pairingRequested = false;
+let cronsAgendados = false;
 
 function sanitizeFirebaseKey(key) {
-    if (key === undefined || key === null) return '';
-    return String(key).replace(INVALID_FIREBASE_KEY_CHARS, '_').trim();
+    return String(key ?? '').replace(/[.#$[\]/%]/g, '_');
 }
 
-function serializeBaileysData(data) {
-    if (data === undefined || data === null) return null;
+function serializeWithBufferJSON(data) {
+    return JSON.parse(JSON.stringify(data, BufferJSON.replacer));
+}
+
+function deserializeWithBufferJSON(data) {
+    if (data === null || data === undefined) return null;
+    return JSON.parse(JSON.stringify(data), BufferJSON.reviver);
+}
+
+async function firebaseGet(path) {
     try {
-        const jsonStr = JSON.stringify(data, BufferJSON.replacer);
-        if (!jsonStr || jsonStr === 'null' || jsonStr === 'undefined') return null;
-        return JSON.parse(jsonStr);
+        const res = await axios.get(`${FIREBASE_URL}/baileys_auth/${path}.json`);
+        if (res.data === null || res.data === undefined) return null;
+        return deserializeWithBufferJSON(res.data);
     } catch (err) {
-        console.error('[Auth Firebase] Erro ao serializar dados:', err.message);
+        if (err?.response?.status === 404) return null;
+        console.error(`[Firebase Auth] Erro ao ler ${path}:`, err.message);
         return null;
     }
 }
 
-function deserializeBaileysData(data) {
-    if (data === undefined || data === null) return null;
-    try {
-        const jsonStr = typeof data === 'string' ? data : JSON.stringify(data);
-        if (!jsonStr || jsonStr === 'null' || jsonStr === 'undefined') return null;
-        return JSON.parse(jsonStr, BufferJSON.reviver);
-    } catch (err) {
-        console.error('[Auth Firebase] Erro ao desserializar dados:', err.message);
-        return null;
+async function firebasePut(path, value) {
+    if (value === null || value === undefined) {
+        return firebaseDelete(path);
     }
-}
-
-async function firebaseGetAuth(path) {
     try {
-        const res = await axios.get(`${FIREBASE_URL}/${BAILEYS_AUTH_NODE}/${path}.json`);
-        return res.data;
-    } catch (err) {
-        if (err.response?.status !== 404) {
-            console.error(`[Auth Firebase] Erro ao ler "${path}":`, err.message);
+        const payload = serializeWithBufferJSON(value);
+        if (payload === null || payload === undefined) {
+            return firebaseDelete(path);
         }
-        return null;
-    }
-}
-
-async function firebasePutAuth(path, payload) {
-    const serialized = serializeBaileysData(payload);
-    if (serialized === null || serialized === undefined) {
-        return firebaseDeleteAuth(path);
-    }
-    try {
-        await axios.put(`${FIREBASE_URL}/${BAILEYS_AUTH_NODE}/${path}.json`, serialized);
+        await axios.put(`${FIREBASE_URL}/baileys_auth/${path}.json`, payload);
     } catch (err) {
-        console.error(`[Auth Firebase] Erro ao salvar "${path}":`, err.response?.status || err.message);
+        if (err?.response?.status === 404) return;
+        console.error(`[Firebase Auth] Erro ao salvar ${path}:`, err.message);
     }
 }
 
-async function firebaseDeleteAuth(path) {
+async function firebaseDelete(path) {
     try {
-        await axios.delete(`${FIREBASE_URL}/${BAILEYS_AUTH_NODE}/${path}.json`);
+        await axios.delete(`${FIREBASE_URL}/baileys_auth/${path}.json`);
     } catch (err) {
-        if (err.response?.status !== 404) {
-            console.error(`[Auth Firebase] Erro ao remover "${path}":`, err.message);
-        }
+        if (err?.response?.status === 404) return;
+        console.error(`[Firebase Auth] Erro ao remover ${path}:`, err.message);
     }
 }
 
-async function clearFirebaseAuthState() {
-    await firebaseDeleteAuth('creds');
-    await firebaseDeleteAuth('keys');
+async function clearFirebaseAuth() {
+    await firebaseDelete('creds');
+    await firebaseDelete('keys');
 }
 
-function decodeAppStateSyncKey(value) {
+function convertAppStateSyncKey(value) {
     if (!value || typeof value !== 'object') return value;
-    try {
-        const keyCls = proto?.Message?.AppStateSyncKeyData || proto?.Message?.AppSyncKeyData;
-        if (keyCls && typeof keyCls.fromObject === 'function') {
-            return keyCls.fromObject(value);
+    const KeyDataClass = proto?.Message?.AppStateSyncKeyData || proto?.Message?.AppSyncKeyData;
+    if (KeyDataClass && typeof KeyDataClass.fromObject === 'function') {
+        try {
+            return KeyDataClass.fromObject(value);
+        } catch (err) {
+            console.error('[Firebase Auth] Erro ao converter app-state-sync-key:', err.message);
         }
-    } catch (err) {
-        console.error('[Auth Firebase] Erro ao converter app-state-sync-key:', err.message);
     }
     return value;
 }
 
 async function useFirebaseAuthState() {
-    const rawCreds = await firebaseGetAuth('creds');
-    let creds = deserializeBaileysData(rawCreds);
-    if (!creds || typeof creds !== 'object' || !creds.noiseKey || !creds.signedIdentityKey) {
-        creds = initAuthCreds();
+    const loadedCreds = await firebaseGet('creds');
+    const hasValidSession = Boolean(loadedCreds?.noiseKey && loadedCreds?.signedIdentityKey);
+    let creds = hasValidSession ? loadedCreds : initAuthCreds();
+
+    if (!hasValidSession) {
+        await firebasePut('creds', creds);
     }
 
-    const saveCreds = async () => {
-        try {
-            await firebasePutAuth('creds', creds);
-        } catch (err) {
-            console.error('[Auth Firebase] Falha ao salvar creds:', err.message);
+    const keys = {
+        get: async (type, ids) => {
+            const safeType = sanitizeFirebaseKey(type);
+            const data = {};
+            for (const id of ids || []) {
+                const safeId = sanitizeFirebaseKey(id);
+                let value = await firebaseGet(`keys/${safeType}/${safeId}`);
+                if (value !== null && value !== undefined && type === 'app-state-sync-key') {
+                    value = convertAppStateSyncKey(value);
+                }
+                if (value !== null && value !== undefined) {
+                    data[id] = value;
+                }
+            }
+            return data;
+        },
+        set: async (data) => {
+            if (!data || typeof data !== 'object') return;
+            for (const category of Object.keys(data)) {
+                const safeCategory = sanitizeFirebaseKey(category);
+                const entries = data[category] || {};
+                for (const id of Object.keys(entries)) {
+                    const safeId = sanitizeFirebaseKey(id);
+                    const value = entries[id];
+                    const keyPath = `keys/${safeCategory}/${safeId}`;
+                    if (value === null || value === undefined) {
+                        await firebaseDelete(keyPath);
+                    } else {
+                        await firebasePut(keyPath, value);
+                    }
+                }
+            }
         }
     };
 
+    const saveCreds = async () => {
+        await firebasePut('creds', creds);
+    };
+
     return {
-        state: {
-            creds,
-            keys: {
-                get: async (type, ids) => {
-                    const data = {};
-                    if (!type || !Array.isArray(ids) || ids.length === 0) return data;
-
-                    await Promise.all(ids.map(async (id) => {
-                        const safeType = sanitizeFirebaseKey(type);
-                        const safeId = sanitizeFirebaseKey(id);
-                        if (!safeType || !safeId) return;
-
-                        try {
-                            const rawVal = await firebaseGetAuth(`keys/${safeType}/${safeId}`);
-                            let value = deserializeBaileysData(rawVal);
-                            if (value !== null && value !== undefined && type === 'app-state-sync-key') {
-                                value = decodeAppStateSyncKey(value);
-                            }
-                            if (value !== null && value !== undefined) {
-                                data[id] = value;
-                            }
-                        } catch (err) {
-                            console.error(`[Auth Firebase] Erro ao obter key ${type}:${id}:`, err.message);
-                        }
-                    }));
-
-                    return data;
-                },
-                set: async (keyMap) => {
-                    if (!keyMap || typeof keyMap !== 'object') return;
-
-                    const tasks = [];
-                    for (const [category, entries] of Object.entries(keyMap)) {
-                        const safeCategory = sanitizeFirebaseKey(category);
-                        if (!safeCategory || !entries || typeof entries !== 'object') continue;
-
-                        for (const [id, value] of Object.entries(entries)) {
-                            const safeId = sanitizeFirebaseKey(id);
-                            if (!safeId) continue;
-
-                            if (value === null || value === undefined) {
-                                tasks.push(firebaseDeleteAuth(`keys/${safeCategory}/${safeId}`));
-                            } else {
-                                tasks.push(firebasePutAuth(`keys/${safeCategory}/${safeId}`, value));
-                            }
-                        }
-                    }
-
-                    await Promise.all(tasks);
-                }
-            }
-        },
+        state: { creds, keys },
         saveCreds
     };
 }
 
-// CONTROLE DE PAREAMENTO E RECONEXÃO
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let pairingRequested = false;
-let cronsAgendados = false;
+function isSessionConflictDisconnect(lastDisconnect) {
+    const statusCode = lastDisconnect?.error?.output?.statusCode;
+    if (statusCode === DisconnectReason.connectionReplaced) return true;
+    const errorText = [
+        lastDisconnect?.error?.message,
+        lastDisconnect?.error?.output?.payload?.message,
+        lastDisconnect?.error?.data?.content
+    ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    return errorText.includes('conflict') || errorText.includes('replaced');
+}
 
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp() {
@@ -313,15 +292,19 @@ async function connectToWhatsApp() {
         if (connection === 'close') {
             pairingRequested = false;
             const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
-            if (shouldReconnect) {
-                await delay(10000);
+            if (statusCode === DisconnectReason.loggedOut) {
+                console.log('[Conexão] Sessão desconectada (loggedOut). Limpando autenticação no Firebase...');
+                await clearFirebaseAuth();
+                pairingRequested = false;
+                await delay(3000);
+                connectToWhatsApp();
+            } else if (isSessionConflictDisconnect(lastDisconnect)) {
+                console.log('[Conexão] Conflito de sessão detectado. Aguardando 25s antes de reconectar...');
+                await delay(25000);
                 connectToWhatsApp();
             } else {
-                console.log('[Conexão] Sessão desconectada (loggedOut). Limpando sessão no Firebase...');
-                await clearFirebaseAuthState();
-                await delay(3000);
+                await delay(10000);
                 connectToWhatsApp();
             }
         } else if (connection === 'open') {
@@ -391,3 +374,4 @@ async function connectToWhatsApp() {
 }
 
 connectToWhatsApp();
+```[cite: 1]

@@ -433,18 +433,21 @@
 }
 
 /* =========================
-   PREÇO DO MERCADO
+   PREÇO E QUANTIDADE'
 ========================= */
 
-#market-list .inventory-text{
+#market-list .inventory-text,
+#atividades-list .inventory-text{
   flex:1;
 }
 
-#market-list .inventory-name-qty{
+#market-list .inventory-name-qty,
+#atividades-list .inventory-name-qty{
   width:100%;
 }
 
-#market-list .inventory-name{
+#market-list .inventory-name,
+#atividades-list .inventory-name{
   flex:1;
 }
 
@@ -457,6 +460,25 @@
   padding:0;
   font-family:'Cinzel', serif;
   font-size:13px;
+}
+
+#atividades-list .inventory-name-qty {
+  justify-content: space-between;
+}
+
+#atividades-list .inventory-qty {
+  margin-left: auto;
+  width: auto;
+  height: auto;
+  min-width: 34px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(246, 211, 101, 0.35);
+  color: #f6d365;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 0.5px;
 }
 
 /* =========================
@@ -621,36 +643,4 @@
 
 #message-modal {
   z-index: 999999;
-}
-
-/* =========================
-   QUANTIDADE NAS ATIVIDADES
-========================= */
-
-#atividades-list .inventory-text {
-  flex: 1;
-}
-
-#atividades-list .inventory-name-qty {
-  width: 100%;
-  justify-content: space-between;
-}
-
-#atividades-list .inventory-name {
-  flex: 1;
-}
-
-#atividades-list .inventory-qty {
-  margin-left: auto;
-  width: auto;
-  height: auto;
-  min-width: 34px;
-  padding: 4px 10px;
-  border-radius: 6px; /* formato de retângulo com cantos levemente arredondados */
-  background: rgba(0, 0, 0, 0.55);
-  border: 1px solid rgba(246, 211, 101, 0.35);
-  color: #f6d365;
-  font-size: 14px;
-  font-weight: bold;
-  letter-spacing: 0.5px;
 }

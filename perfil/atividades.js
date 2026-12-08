@@ -124,7 +124,7 @@ function initAtividades() {
           participarBtn.innerText = "LIMITE ATINGIDO";
           participarBtn.style.opacity = "0.6";
           participarBtn.onclick = () => {
-            alert(`Você já atingiu o limite ${limiteAtividade}) para ${nomeAtividade}!`);
+            alert(`Você já atingiu o limite (${limiteAtividade}) para ${nomeAtividade}!`);
           };
         } else {
           participarBtn.innerText = "PARTICIPAR";

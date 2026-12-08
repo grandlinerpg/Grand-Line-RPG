@@ -141,6 +141,7 @@
   grid-template-columns:1fr 1fr;
   gap:8px;
   margin-top:10px;
+  font-family: 'Cinzel', serif;
 }
 
 /* BOX */
@@ -150,6 +151,7 @@
   border-radius:10px;
   padding:10px;
   text-align:center;
+  font-family: 'Cinzel', serif;
 }
 
 .footer-box p{

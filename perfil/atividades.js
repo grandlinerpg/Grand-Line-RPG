@@ -115,7 +115,7 @@ function initAtividades() {
         detalheModal.querySelector("#detalhe-description").innerHTML = `
           <div>${descAtiv}</div>
           <div style="margin-top:12px; font-size:12px; color:#f6d365;">
-            Progresso Semanal/Diário: ${feitasJogador}/${limiteAtividade}
+            Progresso Semanal/Diário: ${feitasJogador} / ${limiteAtividade}
           </div>
         `;
 

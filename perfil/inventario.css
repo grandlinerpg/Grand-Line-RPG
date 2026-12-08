@@ -128,19 +128,22 @@
 .inventory-list::-webkit-scrollbar,
 .skills-list::-webkit-scrollbar,
 #market-skills-list::-webkit-scrollbar{
-  width:6px;
+  width:11px;
 }
 
 .inventory-list::-webkit-scrollbar-track,
 .skills-list::-webkit-scrollbar-track,
 #market-skills-list::-webkit-scrollbar-track{
   background:transparent;
+  border-left:5px solid transparent;
 }
 
 .inventory-list::-webkit-scrollbar-thumb,
 .skills-list::-webkit-scrollbar-thumb,
 #market-skills-list::-webkit-scrollbar-thumb{
   background:rgba(246,211,101,0.25);
+  border-left:5px solid transparent;
+  background-clip:padding-box;
   border-radius:999px;
 }
 
@@ -148,6 +151,8 @@
 .skills-list::-webkit-scrollbar-thumb:hover,
 #market-skills-list::-webkit-scrollbar-thumb:hover{
   background:rgba(246,211,101,0.45);
+  border-left:5px solid transparent;
+  background-clip:padding-box;
 }
 
 /* ITEM */

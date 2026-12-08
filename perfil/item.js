@@ -26,6 +26,12 @@ const CATEGORIA_SKILL_MAP = {
   "Pergaminho de Ensinamento": "skill-style"
 };
 
+const CATEGORIA_PLAYER_SKILL_MAP = {
+  "Akuma no Mi": ["Akuma no Mi"],
+  "Fator de Linhagem": ["Raças", "Fator de Linhagem"],
+  "Pergaminho de Ensinamento": ["Estilo de Luta", "Pergaminho de Ensinamento"]
+};
+
 // =========================
 // FUNÇÃO AUXILIAR: RESET DE SKILLS E RECONCILIAÇÃO DE PONTOS
 // =========================
@@ -33,6 +39,8 @@ async function resetarSkillsCategoria(uid, categoriaNome) {
   const db = window.db;
   const skillPointsKey = CATEGORIA_SKILL_MAP[categoriaNome];
   if (!skillPointsKey) return;
+
+  const categoriasPlayerAceitas = CATEGORIA_PLAYER_SKILL_MAP[categoriaNome] || [categoriaNome];
 
   const playerRef = ref(db, `players/${uid}`);
   const playerSnap = await get(playerRef);
@@ -48,7 +56,7 @@ async function resetarSkillsCategoria(uid, categoriaNome) {
 
   // 1. Identifica as habilidades do arsenal que pertencem a esta categoria
   for (const [skillId, info] of Object.entries(playerSkills)) {
-    if (info && info.categoria === categoriaNome) {
+    if (info && categoriasPlayerAceitas.includes(info.categoria)) {
       skillsParaRemover.push(skillId);
 
       // Busca o custo original da skill no nó global de skills

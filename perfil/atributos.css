@@ -19,6 +19,44 @@
   max-width:400px;
 }
 
+.attributes-char-image{
+  display:flex;
+  justify-content:center;
+  margin-bottom:18px;
+}
+
+.attributes-char-image img{
+  width:120px;
+  height:120px;
+  object-fit:cover;
+  border-radius: 12px;
+  border:2px solid rgba(255,215,120,0.8);
+}
+
+/* RANK */
+
+.attribute-rank{
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    gap:12px;
+    margin:14px 0 10px;
+    padding:8px 12px;
+    background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.12);
+    border-radius:8px;
+    color:#fff;
+    font-family:'Cinzel',serif;
+    font-size:15px;
+    font-weight:bold;
+    text-align:center;
+}
+
+.attribute-rank span:last-child{
+    color:#f6d365;
+    font-size:16px;
+}
+
 /* LISTA */
 
 .attributes-list{
@@ -47,6 +85,8 @@
   color:#f6d365;
   font-size:12px;
 }
+
+/* ATRIBUTO */
 
 .attribute-row span:last-child{
   color:#fff;
@@ -167,6 +207,7 @@
 
 @media(max-width:700px){
 
+  .attributes-window,
   .points-window{
     width:92%;
   }
@@ -180,56 +221,4 @@
     text-align:center;
   }
 
-}
-
-/* =========================
-   ATRIBUTOS
-========================= */
-
-@media(max-width:700px){
-
-  .attributes-window{
-    width:92%;
-  }
-
-}
-
-.attributes-char-image{
-  display:flex;
-  justify-content:center;
-  margin-bottom:18px;
-}
-
-.attributes-char-image img{
-  width:120px;
-  height:120px;
-  object-fit:cover;
-  border-radius: 12px;
-  border:2px solid rgba(255,215,120,0.8);
-}
-
-/* =========================
-   RANK
-========================= */
-
-.attribute-rank{
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    gap:12px;
-    margin:14px 0 10px;
-    padding:8px 12px;
-    background:rgba(255,255,255,.05);
-    border:1px solid rgba(255,255,255,.12);
-    border-radius:8px;
-    color:#fff;
-    font-family:'Cinzel',serif;
-    font-size:15px;
-    font-weight:bold;
-    text-align:center;
-}
-
-.attribute-rank span:last-child{
-    color:#f6d365;
-    font-size:16px;
 }

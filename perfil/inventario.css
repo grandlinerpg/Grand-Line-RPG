@@ -111,6 +111,7 @@
 
 .inventory-list,
 .skills-list,
+#market-list,
 #market-skills-list{
   display:flex;
   flex-direction:column;
@@ -118,7 +119,10 @@
   height:356px;
   overflow-y:auto;   
   overflow-x:hidden;
-  padding-right:5px;
+}
+
+#market-list{
+  height:400px;
 }
 
 .inventory-list::-webkit-scrollbar,

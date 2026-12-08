@@ -374,4 +374,3 @@ async function connectToWhatsApp() {
 }
 
 connectToWhatsApp();
-```[cite: 1]

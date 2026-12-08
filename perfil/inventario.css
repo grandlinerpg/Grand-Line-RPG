@@ -34,7 +34,9 @@
 
 .inventory-window,
 .item-window,
-.skills-window{
+.skills-window,
+.points-window,
+.attributes-window{
   width:90%;
   max-width:500px;
   background:rgba(10,10,10,0.96);

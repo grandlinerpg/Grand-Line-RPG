@@ -3,7 +3,7 @@ const {
     initAuthCreds,
     BufferJSON,
     proto,
-    DisconnectReason, 
+    DisconnectReason,
     fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 const express = require('express');
@@ -127,8 +127,28 @@ function sanitizeFirebaseKey(key) {
     return String(key ?? '').replace(/[.#$[\]/%]/g, '_');
 }
 
+function sanitizePayloadKeys(obj) {
+    if (obj === null || obj === undefined) return obj;
+    if (Array.isArray(obj)) {
+        return obj.map((item) => sanitizePayloadKeys(item));
+    }
+    if (typeof obj === 'object') {
+        const cleaned = {};
+        for (const k of Object.keys(obj)) {
+            const safeKey = sanitizeFirebaseKey(k);
+            const val = obj[k];
+            if (val !== undefined) {
+                cleaned[safeKey] = sanitizePayloadKeys(val);
+            }
+        }
+        return cleaned;
+    }
+    return obj;
+}
+
 function serializeWithBufferJSON(data) {
-    return JSON.parse(JSON.stringify(data, BufferJSON.replacer));
+    const raw = JSON.parse(JSON.stringify(data, BufferJSON.replacer));
+    return sanitizePayloadKeys(raw);
 }
 
 function deserializeWithBufferJSON(data) {

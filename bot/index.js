@@ -1,17 +1,13 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
-const express = require('express');
-const axios = require('axios');
-const cron = require('node-cron');
-const fs = require('fs');
-const path = require('path');
-
-// CONSTANTES E CONFIGURAÇÕES
-const NUMERO_BOT = "5511918448331";
+const express = require('express');  
+const axios = require('axios');  
+const cron = require('node-cron');          
+  
+// CONSTANTES E CONFIGURAÇÕES 
+const NUMERO_BOT = "5511918448331"; 
 const FIREBASE_URL = "https://grand-line-rpg-dcda9-default-rtdb.firebaseio.com";
-const AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
-const AUTH_FIREBASE_URL = `${FIREBASE_URL}/bot_auth_baileys.json`;
 const RECOMPENSA_ARENA_SALDO = 5000;
-const RECOMPENSA_ARENA_EXP = 500;
+const RECOMPENSA_ARENA_EXP = 500; 
 
 const GRUPO_COLISEU = "120363411146386806@g.us";
 const GRUPO_QUIZ_JID = "120363409325935641@g.us";
@@ -30,7 +26,7 @@ const GRUPOS_PERMITIDOS = [
     '120363411388017464@g.us'
 ];
 
-// IMPORTAÇÃO DO MÓDULO DE LEVEL
+// IMPORTAÇÃO DO MÓDULO DE LEVEL (Ajuste o caminho se estiver em ./level ou ./commands/level)
 const { processarGanhoExp, handleLevelCommands } = require('./commands/level');
 
 // FUNÇÕES DE SUPORTE COMPARTILHADAS
@@ -61,45 +57,6 @@ function formatarJidPv(num) {
 function obterJidEfetivo(m, from) {
     const rawSender = m.key.participant || m.key.remoteJid || from;
     return rawSender.split('@')[0].split(':')[0].trim();
-}
-
-// PERSISTÊNCIA DA SESSÃO NO FIREBASE
-async function restaurarAuthDoFirebase() {
-    try {
-        fs.mkdirSync(AUTH_DIR, { recursive: true });
-        const res = await axios.get(AUTH_FIREBASE_URL);
-        const arquivos = res.data;
-        if (!arquivos || typeof arquivos !== 'object') return;
-
-        for (const [nomeCodificado, conteudoBase64] of Object.entries(arquivos)) {
-            const nomeArquivo = decodeURIComponent(nomeCodificado);
-            if (!conteudoBase64) continue;
-            fs.writeFileSync(path.join(AUTH_DIR, nomeArquivo), Buffer.from(conteudoBase64, 'base64'));
-        }
-        console.log('[Auth] Sessão restaurada do Firebase.');
-    } catch (err) {
-        console.error('[Auth] Falha ao restaurar sessão do Firebase:', err.message);
-    }
-}
-
-async function salvarAuthNoFirebase() {
-    try {
-        if (!fs.existsSync(AUTH_DIR)) return;
-        const arquivos = fs.readdirSync(AUTH_DIR);
-        const payload = {};
-
-        for (const arquivo of arquivos) {
-            const caminho = path.join(AUTH_DIR, arquivo);
-            if (fs.statSync(caminho).isFile()) {
-                const conteudo = fs.readFileSync(caminho).toString('base64');
-                payload[encodeURIComponent(arquivo)] = conteudo;
-            }
-        }
-
-        await axios.put(AUTH_FIREBASE_URL, payload);
-    } catch (err) {
-        console.error('[Auth] Falha ao salvar sessão no Firebase:', err.message);
-    }
 }
 
 // EXPORTAÇÕES PARA OUTROS MÓDULOS PODEREM USAR
@@ -133,16 +90,8 @@ const { handleMapaCommands } = require('./commands/mapa');
 const { handleLocalizacaoCommands } = require('./commands/localizacao');
 const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
-const { handleComboCommands } = require('./commands/combo');
+const { handleComboCommands } = require('./commands/combo'); 
 
-// PROTEÇÃO CONTRA ERROS NÃO CAPTURADOS
-process.on('uncaughtException', (err) => {
-    console.error('❌ [uncaughtException]:', err);
-});
-
-process.on('unhandledRejection', (err) => {
-    console.error('❌ [unhandledRejection]:', err);
-});
 
 // SERVIDOR WEB + AUTO-PING
 const app = express();
@@ -163,50 +112,16 @@ app.listen(PORT, () => {
     }
 });
 
-// CONTROLE DE SESSÃO E CRONS
-let sockAtual = null;
-let cronRegistrado = false;
-let tentativasReconexao = 0;
-
-function iniciarCrons() {
-    if (cronRegistrado) return;
-    cronRegistrado = true;
-
-    cron.schedule('0 21 * * *', () => {
-        if (!sockAtual) return;
-        console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
-        dispararQuizNoGrupo(GRUPO_QUIZ_JID, sockAtual);
-    }, {
-        scheduled: true,
-        timezone: "America/Sao_Paulo"
-    });
-
-    cron.schedule('0 2 * * 0', () => {
-        if (!sockAtual) return;
-        console.log('⏰ [CRON] Executando reset semanal das atividades...');
-        executarResetAtividades(sockAtual);
-    }, {
-        scheduled: true,
-        timezone: "America/Sao_Paulo"
-    });
-}
-
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp() {
-    await restaurarAuthDoFirebase();
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+    const { state, saveCreds } = await useMultiFileAuthState('auth_info_baileys');
 
     const sock = makeWASocket({
         auth: state,
         printQRInTerminal: false
     });
 
-    sockAtual = sock;
-
-    sock.ev.on('creds.update', async () => {
-        await saveCreds();
-        await salvarAuthNoFirebase();
-    });
+    sock.ev.on('creds.update', saveCreds);
 
     if (!sock.authState.creds.registered) {
         setTimeout(async () => {
@@ -219,27 +134,29 @@ async function connectToWhatsApp() {
         }, 5000);
     }
 
-    sock.ev.on('connection.update', async (update) => {
+    sock.ev.on('connection.update', (update) => {
         const { connection, lastDisconnect } = update;
         if (connection === 'close') {
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-            console.log(`[WhatsApp] Conexão fechada (código: ${statusCode}). Reconectar: ${shouldReconnect}`);
-
-            if (shouldReconnect) {
-                tentativasReconexao += 1;
-                const delayMs = Math.min(30000, tentativasReconexao * 3000);
-                setTimeout(() => connectToWhatsApp(), delayMs);
-            } else {
-                console.log('[WhatsApp] Sessão encerrada (loggedOut). Limpando credenciais para novo pareamento.');
-                await axios.delete(AUTH_FIREBASE_URL).catch(() => {});
-                fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-            }
+            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+            if (shouldReconnect) connectToWhatsApp();
         } else if (connection === 'open') {
-            tentativasReconexao = 0;
             console.log('✅ [WhatsApp] Bot conectado!');
-            await salvarAuthNoFirebase();
-            iniciarCrons();
+
+            cron.schedule('0 21 * * *', () => {
+                console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
+                dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
+            }, {
+                scheduled: true,
+                timezone: "America/Sao_Paulo"
+            });
+
+            cron.schedule('0 2 * * 0', () => {
+                console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
+                executarResetAtividades(sock);
+            }, {
+                scheduled: true,
+                timezone: "America/Sao_Paulo"
+            });
         }
     });
 
@@ -249,9 +166,9 @@ async function connectToWhatsApp() {
             const m = chatUpdate.messages[0];
             if (m.key.fromMe || !m.message) return;
 
-            const rawText = m.message.conversation ||
-                            m.message.extendedTextMessage?.text ||
-                            m.message.imageMessage?.caption ||
+            const rawText = m.message.conversation || 
+                            m.message.extendedTextMessage?.text || 
+                            m.message.imageMessage?.caption || 
                             m.message.videoMessage?.caption || '';
 
             const text = rawText.trim().toLowerCase();

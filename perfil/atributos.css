@@ -141,6 +141,7 @@
   grid-template-columns:1fr 1fr;
   gap:8px;
   margin-top:10px;
+  margin-bottom:0px;
 }
 
 /* BOX */

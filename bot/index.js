@@ -1,8 +1,10 @@
 const {
     default: makeWASocket,
-    useMultiFileAuthState,
     DisconnectReason,
-    fetchLatestBaileysVersion
+    fetchLatestBaileysVersion,
+    initAuthCreds,
+    BufferJSON,
+    proto
 } = require('@whiskeysockets/baileys');
 const express = require('express');
 const axios = require('axios');
@@ -11,6 +13,7 @@ const cron = require('node-cron');
 // CONSTANTES E CONFIGURAÇÕES
 const NUMERO_BOT = "5511943566512";
 const FIREBASE_URL = "https://grand-line-rpg-dcda9-default-rtdb.firebaseio.com";
+const AUTH_FIREBASE_PATH = `${FIREBASE_URL}/baileys_auth`;
 const RECOMPENSA_ARENA_SALDO = 5000;
 const RECOMPENSA_ARENA_EXP = 500;
 
@@ -97,6 +100,114 @@ const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
 const { handleComboCommands } = require('./commands/combo');
 
+// ==========================================
+// AUTH STATE NO FIREBASE REALTIME DATABASE
+// ==========================================
+function sanitizeFirebaseKey(key) {
+    return String(key).replace(/[.#$[\]/]/g, '_');
+}
+
+function serializeData(data) {
+    return JSON.parse(JSON.stringify(data, BufferJSON.replacer));
+}
+
+function deserializeData(data) {
+    if (!data) return null;
+    return JSON.parse(JSON.stringify(data), BufferJSON.reviver);
+}
+
+async function limparSessaoFirebase() {
+    try {
+        await axios.delete(`${AUTH_FIREBASE_PATH}.json`);
+        console.log('🗑️ [Auth Firebase] Sessão antiga removida do Firebase.');
+    } catch (err) {
+        console.error('[Auth Firebase] Erro ao limpar sessão:', err.message);
+    }
+}
+
+async function useFirebaseAuthState() {
+    let creds;
+    try {
+        const res = await axios.get(`${AUTH_FIREBASE_PATH}/creds.json`);
+        creds = res.data ? deserializeData(res.data) : initAuthCreds();
+    } catch (err) {
+        console.error('[Auth Firebase] Erro ao carregar creds, iniciando novas:', err.message);
+        creds = initAuthCreds();
+    }
+
+    const saveCreds = async (updatedCreds) => {
+        try {
+            const payload = serializeData(updatedCreds || creds);
+            await axios.put(`${AUTH_FIREBASE_PATH}/creds.json`, payload);
+        } catch (err) {
+            console.error('[Auth Firebase] Erro ao salvar creds:', err.message);
+        }
+    };
+
+    const keys = {
+        get: async (type, ids) => {
+            const safeType = sanitizeFirebaseKey(type);
+            const result = {};
+
+            await Promise.all(
+                ids.map(async (id) => {
+                    const safeId = sanitizeFirebaseKey(id);
+                    try {
+                        const res = await axios.get(`${AUTH_FIREBASE_PATH}/keys/${safeType}/${safeId}.json`);
+                        let value = deserializeData(res.data);
+
+                        if (type === 'app-state-sync-key' && value) {
+                            value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                        }
+
+                        if (value !== null && value !== undefined) {
+                            result[id] = value;
+                        }
+                    } catch (err) {
+                        console.error(`[Auth Firebase] Erro ao ler key ${type}/${id}:`, err.message);
+                    }
+                })
+            );
+
+            return result;
+        },
+
+        set: async (data) => {
+            const tasks = [];
+
+            for (const [type, idsMap] of Object.entries(data || {})) {
+                const safeType = sanitizeFirebaseKey(type);
+
+                for (const [id, value] of Object.entries(idsMap || {})) {
+                    const safeId = sanitizeFirebaseKey(id);
+                    const url = `${AUTH_FIREBASE_PATH}/keys/${safeType}/${safeId}.json`;
+
+                    if (value === null || value === undefined) {
+                        tasks.push(
+                            axios.delete(url).catch((err) => {
+                                console.error(`[Auth Firebase] Erro ao apagar key ${type}/${id}:`, err.message);
+                            })
+                        );
+                    } else {
+                        tasks.push(
+                            axios.put(url, serializeData(value)).catch((err) => {
+                                console.error(`[Auth Firebase] Erro ao salvar key ${type}/${id}:`, err.message);
+                            })
+                        );
+                    }
+                }
+            }
+
+            await Promise.all(tasks);
+        }
+    };
+
+    return {
+        state: { creds, keys },
+        saveCreds
+    };
+}
+
 // SERVIDOR WEB + AUTO-PING
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -120,112 +231,133 @@ app.listen(PORT, () => {
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let pairingRequested = false;
 let cronsAgendados = false;
+let isConnecting = false;
 
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp() {
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info_baileys');
-    const { version } = await fetchLatestBaileysVersion();
+    if (isConnecting) return;
+    isConnecting = true;
 
-    const sock = makeWASocket({
-        version,
-        auth: state,
-        printQRInTerminal: false,
-        browser: ['Ubuntu', 'Chrome', '22.04.4']
-    });
+    try {
+        const { state, saveCreds } = await useFirebaseAuthState();
+        const { version } = await fetchLatestBaileysVersion();
 
-    sock.ev.on('creds.update', saveCreds);
+        const sock = makeWASocket({
+            version,
+            auth: state,
+            printQRInTerminal: false,
+            browser: ['Ubuntu', 'Chrome', '22.04.4']
+        });
 
-    sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect, qr } = update;
+        sock.ev.on('creds.update', async (newCreds) => {
+            Object.assign(state.creds, newCreds);
+            await saveCreds(state.creds);
+        });
 
-        if ((qr || connection === 'connecting') && !sock.authState.creds.registered && !pairingRequested) {
-            pairingRequested = true;
-            setTimeout(async () => {
-                try {
-                    const code = await sock.requestPairingCode(NUMERO_BOT);
-                    console.log(`🔑 CÓDIGO DE PAREAMENTO: ${code}`);
-                } catch (err) {
-                    pairingRequested = false;
-                    console.error('[Pareamento] Erro:', err.message);
+        sock.ev.on('connection.update', async (update) => {
+            const { connection, lastDisconnect, qr } = update;
+
+            if ((qr || connection === 'connecting') && !sock.authState.creds.registered && !pairingRequested) {
+                pairingRequested = true;
+                setTimeout(async () => {
+                    try {
+                        const code = await sock.requestPairingCode(NUMERO_BOT);
+                        console.log(`🔑 CÓDIGO DE PAREAMENTO: ${code}`);
+                    } catch (err) {
+                        pairingRequested = false;
+                        console.error('[Pareamento] Erro:', err.message);
+                    }
+                }, 3000);
+            }
+
+            if (connection === 'close') {
+                pairingRequested = false;
+                isConnecting = false;
+
+                const statusCode = lastDisconnect?.error?.output?.statusCode;
+                const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+
+                if (isLoggedOut) {
+                    console.log('[Conexão] Sessão desconectada (loggedOut). Limpando Firebase e permitindo novo pareamento...');
+                    await limparSessaoFirebase();
+                    await delay(3000);
+                    connectToWhatsApp();
+                } else {
+                    console.log(`[Conexão] Queda temporária (status: ${statusCode || 'desconhecido'}). Reconectando...`);
+                    await delay(10000);
+                    connectToWhatsApp();
                 }
-            }, 3000);
-        }
+            } else if (connection === 'open') {
+                pairingRequested = false;
+                isConnecting = false;
+                console.log('✅ [WhatsApp] Bot conectado usando sessão do Firebase!');
 
-        if (connection === 'close') {
-            pairingRequested = false;
-            const statusCode = lastDisconnect?.error?.output?.statusCode;
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+                if (!cronsAgendados) {
+                    cronsAgendados = true;
 
-            if (shouldReconnect) {
-                await delay(10000);
-                connectToWhatsApp();
-            } else {
-                console.log('[Conexão] Sessão desconectada (loggedOut).');
+                    cron.schedule('0 21 * * *', () => {
+                        console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
+                        dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
+                    }, {
+                        scheduled: true,
+                        timezone: "America/Sao_Paulo"
+                    });
+
+                    cron.schedule('0 2 * * 0', () => {
+                        console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
+                        executarResetAtividades(sock);
+                    }, {
+                        scheduled: true,
+                        timezone: "America/Sao_Paulo"
+                    });
+                }
             }
-        } else if (connection === 'open') {
-            pairingRequested = false;
-            console.log('✅ [WhatsApp] Bot conectado!');
+        });
 
-            if (!cronsAgendados) {
-                cronsAgendados = true;
+        sock.ev.on('messages.upsert', async (chatUpdate) => {
+            try {
+                if (!chatUpdate.messages || !chatUpdate.messages[0]) return;
+                const m = chatUpdate.messages[0];
+                if (m.key.fromMe || !m.message) return;
 
-                cron.schedule('0 21 * * *', () => {
-                    console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
-                    dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
-                }, {
-                    scheduled: true,
-                    timezone: "America/Sao_Paulo"
-                });
+                const rawText = m.message.conversation ||
+                                m.message.extendedTextMessage?.text ||
+                                m.message.imageMessage?.caption ||
+                                m.message.videoMessage?.caption || '';
 
-                cron.schedule('0 2 * * 0', () => {
-                    console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
-                    executarResetAtividades(sock);
-                }, {
-                    scheduled: true,
-                    timezone: "America/Sao_Paulo"
-                });
+                const text = rawText.trim().toLowerCase();
+                const from = m.key.remoteJid;
+
+                if (!text) return;
+
+                // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
+                if (handleLevelCommands && await handleLevelCommands(sock, m, text, from)) return;
+                if (await handleQuizCommands(sock, m, text, from)) return;
+                if (await handleInfoCommands(sock, m, text, from)) return;
+                if (await handleInfohabCommands(sock, m, text, from)) return;
+                if (await handleEfeitosCommands(sock, m, text, from)) return;
+                if (await handleDesafiosCommands(sock, m, text, from)) return;
+                if (await handleAtividadesCommands(sock, m, text, from)) return;
+                if (await handleViagemCommands(sock, m, text, from)) return;
+                if (await handleMapaCommands(sock, m, text, from)) return;
+                if (await handleLocalizacaoCommands(sock, m, text, from)) return;
+                if (await handleCombatesCommands(sock, m, text, from)) return;
+                if (await handleVincularCommands(sock, m, text, from)) return;
+                if (await handleResetCommand(sock, m, text, from)) return;
+                if (await handleInventarioCommands(sock, m, text, from)) return;
+                if (await handleAtividadesInfoCommands(sock, m, text, from)) return;
+                if (await handleComboCommands(sock, m, text, from)) return;
+
+            } catch (err) {
+                console.error('❌ Erro no processamento:', err);
             }
-        }
-    });
-
-    sock.ev.on('messages.upsert', async (chatUpdate) => {
-        try {
-            if (!chatUpdate.messages || !chatUpdate.messages[0]) return;
-            const m = chatUpdate.messages[0];
-            if (m.key.fromMe || !m.message) return;
-
-            const rawText = m.message.conversation ||
-                            m.message.extendedTextMessage?.text ||
-                            m.message.imageMessage?.caption ||
-                            m.message.videoMessage?.caption || '';
-
-            const text = rawText.trim().toLowerCase();
-            const from = m.key.remoteJid;
-
-            if (!text) return;
-
-            // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
-            if (handleLevelCommands && await handleLevelCommands(sock, m, text, from)) return;
-            if (await handleQuizCommands(sock, m, text, from)) return;
-            if (await handleInfoCommands(sock, m, text, from)) return;
-            if (await handleInfohabCommands(sock, m, text, from)) return;
-            if (await handleEfeitosCommands(sock, m, text, from)) return;
-            if (await handleDesafiosCommands(sock, m, text, from)) return;
-            if (await handleAtividadesCommands(sock, m, text, from)) return;
-            if (await handleViagemCommands(sock, m, text, from)) return;
-            if (await handleMapaCommands(sock, m, text, from)) return;
-            if (await handleLocalizacaoCommands(sock, m, text, from)) return;
-            if (await handleCombatesCommands(sock, m, text, from)) return;
-            if (await handleVincularCommands(sock, m, text, from)) return;
-            if (await handleResetCommand(sock, m, text, from)) return;
-            if (await handleInventarioCommands(sock, m, text, from)) return;
-            if (await handleAtividadesInfoCommands(sock, m, text, from)) return;
-            if (await handleComboCommands(sock, m, text, from)) return;
-
-        } catch (err) {
-            console.error('❌ Erro no processamento:', err);
-        }
-    });
+        });
+    } catch (err) {
+        isConnecting = false;
+        console.error('❌ [Conexão] Falha crítica ao iniciar socket:', err.message);
+        await delay(10000);
+        connectToWhatsApp();
+    }
 }
 
 connectToWhatsApp();

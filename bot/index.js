@@ -1,5 +1,6 @@
-const { 
+const {
     default: makeWASocket,
+    useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
     initAuthCreds,
@@ -100,28 +101,29 @@ const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
 const { handleComboCommands } = require('./commands/combo');
 
-// ==========================================
-// AUTH STATE NO FIREBASE REALTIME DATABASE
-// ==========================================
-function sanitizeFirebaseKey(key) {
+// SESSÃO NO FIREBASE REALTIME DATABASE
+function sanitizeKey(key) {
     return String(key).replace(/[.#$[\]/]/g, '_');
 }
 
-function serializeData(data) {
-    return JSON.parse(JSON.stringify(data, BufferJSON.replacer));
+function toFirebaseJson(data) {
+    if (data === undefined || data === null) return null;
+    const str = JSON.stringify(data, BufferJSON.replacer);
+    if (!str || str === 'undefined') return null;
+    return JSON.parse(str);
 }
 
-function deserializeData(data) {
-    if (!data) return null;
+function fromFirebaseJson(data) {
+    if (data === undefined || data === null) return null;
     return JSON.parse(JSON.stringify(data), BufferJSON.reviver);
 }
 
-async function limparSessaoFirebase() {
+async function apagarSessaoFirebase() {
     try {
         await axios.delete(`${AUTH_FIREBASE_PATH}.json`);
-        console.log('🗑️ [Auth Firebase] Sessão antiga removida do Firebase.');
+        console.log('🗑️ [Auth Firebase] Sessão removida do Firebase.');
     } catch (err) {
-        console.error('[Auth Firebase] Erro ao limpar sessão:', err.message);
+        console.error('[Auth Firebase] Erro ao remover sessão:', err.message);
     }
 }
 
@@ -129,15 +131,15 @@ async function useFirebaseAuthState() {
     let creds;
     try {
         const res = await axios.get(`${AUTH_FIREBASE_PATH}/creds.json`);
-        creds = res.data ? deserializeData(res.data) : initAuthCreds();
+        creds = res.data ? (fromFirebaseJson(res.data) || initAuthCreds()) : initAuthCreds();
     } catch (err) {
-        console.error('[Auth Firebase] Erro ao carregar creds, iniciando novas:', err.message);
         creds = initAuthCreds();
     }
 
     const saveCreds = async (updatedCreds) => {
         try {
-            const payload = serializeData(updatedCreds || creds);
+            const payload = toFirebaseJson(updatedCreds || creds);
+            if (!payload) return;
             await axios.put(`${AUTH_FIREBASE_PATH}/creds.json`, payload);
         } catch (err) {
             console.error('[Auth Firebase] Erro ao salvar creds:', err.message);
@@ -146,15 +148,15 @@ async function useFirebaseAuthState() {
 
     const keys = {
         get: async (type, ids) => {
-            const safeType = sanitizeFirebaseKey(type);
+            const safeType = sanitizeKey(type);
             const result = {};
 
             await Promise.all(
                 ids.map(async (id) => {
-                    const safeId = sanitizeFirebaseKey(id);
+                    const safeId = sanitizeKey(id);
                     try {
                         const res = await axios.get(`${AUTH_FIREBASE_PATH}/keys/${safeType}/${safeId}.json`);
-                        let value = deserializeData(res.data);
+                        let value = fromFirebaseJson(res.data);
 
                         if (type === 'app-state-sync-key' && value) {
                             value = proto.Message.AppStateSyncKeyData.fromObject(value);
@@ -164,7 +166,7 @@ async function useFirebaseAuthState() {
                             result[id] = value;
                         }
                     } catch (err) {
-                        console.error(`[Auth Firebase] Erro ao ler key ${type}/${id}:`, err.message);
+                        // Ignora chave inexistente
                     }
                 })
             );
@@ -176,24 +178,23 @@ async function useFirebaseAuthState() {
             const tasks = [];
 
             for (const [type, idsMap] of Object.entries(data || {})) {
-                const safeType = sanitizeFirebaseKey(type);
+                const safeType = sanitizeKey(type);
 
                 for (const [id, value] of Object.entries(idsMap || {})) {
-                    const safeId = sanitizeFirebaseKey(id);
+                    const safeId = sanitizeKey(id);
                     const url = `${AUTH_FIREBASE_PATH}/keys/${safeType}/${safeId}.json`;
 
                     if (value === null || value === undefined) {
-                        tasks.push(
-                            axios.delete(url).catch((err) => {
-                                console.error(`[Auth Firebase] Erro ao apagar key ${type}/${id}:`, err.message);
-                            })
-                        );
+                        tasks.push(axios.delete(url).catch(() => {}));
                     } else {
-                        tasks.push(
-                            axios.put(url, serializeData(value)).catch((err) => {
-                                console.error(`[Auth Firebase] Erro ao salvar key ${type}/${id}:`, err.message);
-                            })
-                        );
+                        const payload = toFirebaseJson(value);
+                        if (payload !== null && payload !== undefined) {
+                            tasks.push(
+                                axios.put(url, payload).catch((err) => {
+                                    console.error(`[Auth Firebase] Erro ao salvar ${safeType}/${safeId}:`, err.message);
+                                })
+                            );
+                        }
                     }
                 }
             }
@@ -231,133 +232,119 @@ app.listen(PORT, () => {
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let pairingRequested = false;
 let cronsAgendados = false;
-let isConnecting = false;
 
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp() {
-    if (isConnecting) return;
-    isConnecting = true;
+    const { state, saveCreds } = await useFirebaseAuthState();
+    const { version } = await fetchLatestBaileysVersion();
 
-    try {
-        const { state, saveCreds } = await useFirebaseAuthState();
-        const { version } = await fetchLatestBaileysVersion();
+    const sock = makeWASocket({
+        version,
+        auth: state,
+        printQRInTerminal: false,
+        browser: ['Ubuntu', 'Chrome', '22.04.4']
+    });
 
-        const sock = makeWASocket({
-            version,
-            auth: state,
-            printQRInTerminal: false,
-            browser: ['Ubuntu', 'Chrome', '22.04.4']
-        });
+    sock.ev.on('creds.update', async (newCreds) => {
+        Object.assign(state.creds, newCreds);
+        await saveCreds(state.creds);
+    });
 
-        sock.ev.on('creds.update', async (newCreds) => {
-            Object.assign(state.creds, newCreds);
-            await saveCreds(state.creds);
-        });
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
 
-        sock.ev.on('connection.update', async (update) => {
-            const { connection, lastDisconnect, qr } = update;
-
-            if ((qr || connection === 'connecting') && !sock.authState.creds.registered && !pairingRequested) {
-                pairingRequested = true;
-                setTimeout(async () => {
-                    try {
-                        const code = await sock.requestPairingCode(NUMERO_BOT);
-                        console.log(`🔑 CÓDIGO DE PAREAMENTO: ${code}`);
-                    } catch (err) {
-                        pairingRequested = false;
-                        console.error('[Pareamento] Erro:', err.message);
-                    }
-                }, 3000);
-            }
-
-            if (connection === 'close') {
-                pairingRequested = false;
-                isConnecting = false;
-
-                const statusCode = lastDisconnect?.error?.output?.statusCode;
-                const isLoggedOut = statusCode === DisconnectReason.loggedOut;
-
-                if (isLoggedOut) {
-                    console.log('[Conexão] Sessão desconectada (loggedOut). Limpando Firebase e permitindo novo pareamento...');
-                    await limparSessaoFirebase();
-                    await delay(3000);
-                    connectToWhatsApp();
-                } else {
-                    console.log(`[Conexão] Queda temporária (status: ${statusCode || 'desconhecido'}). Reconectando...`);
-                    await delay(10000);
-                    connectToWhatsApp();
+        if ((qr || connection === 'connecting') && !sock.authState.creds.registered && !pairingRequested) {
+            pairingRequested = true;
+            setTimeout(async () => {
+                try {
+                    const code = await sock.requestPairingCode(NUMERO_BOT);
+                    console.log(`🔑 CÓDIGO DE PAREAMENTO: ${code}`);
+                } catch (err) {
+                    pairingRequested = false;
+                    console.error('[Pareamento] Erro:', err.message);
                 }
-            } else if (connection === 'open') {
-                pairingRequested = false;
-                isConnecting = false;
-                console.log('✅ [WhatsApp] Bot conectado usando sessão do Firebase!');
+            }, 3000);
+        }
 
-                if (!cronsAgendados) {
-                    cronsAgendados = true;
+        if (connection === 'close') {
+            pairingRequested = false;
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
-                    cron.schedule('0 21 * * *', () => {
-                        console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
-                        dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
-                    }, {
-                        scheduled: true,
-                        timezone: "America/Sao_Paulo"
-                    });
-
-                    cron.schedule('0 2 * * 0', () => {
-                        console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
-                        executarResetAtividades(sock);
-                    }, {
-                        scheduled: true,
-                        timezone: "America/Sao_Paulo"
-                    });
-                }
+            if (shouldReconnect) {
+                await delay(10000);
+                connectToWhatsApp();
+            } else {
+                console.log('[Conexão] Sessão desconectada (loggedOut). Limpando para novo pareamento...');
+                await apagarSessaoFirebase();
+                await delay(3000);
+                connectToWhatsApp();
             }
-        });
+        } else if (connection === 'open') {
+            pairingRequested = false;
+            console.log('✅ [WhatsApp] Bot conectado!');
 
-        sock.ev.on('messages.upsert', async (chatUpdate) => {
-            try {
-                if (!chatUpdate.messages || !chatUpdate.messages[0]) return;
-                const m = chatUpdate.messages[0];
-                if (m.key.fromMe || !m.message) return;
+            if (!cronsAgendados) {
+                cronsAgendados = true;
 
-                const rawText = m.message.conversation ||
-                                m.message.extendedTextMessage?.text ||
-                                m.message.imageMessage?.caption ||
-                                m.message.videoMessage?.caption || '';
+                cron.schedule('0 21 * * *', () => {
+                    console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
+                    dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
+                }, {
+                    scheduled: true,
+                    timezone: "America/Sao_Paulo"
+                });
 
-                const text = rawText.trim().toLowerCase();
-                const from = m.key.remoteJid;
-
-                if (!text) return;
-
-                // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
-                if (handleLevelCommands && await handleLevelCommands(sock, m, text, from)) return;
-                if (await handleQuizCommands(sock, m, text, from)) return;
-                if (await handleInfoCommands(sock, m, text, from)) return;
-                if (await handleInfohabCommands(sock, m, text, from)) return;
-                if (await handleEfeitosCommands(sock, m, text, from)) return;
-                if (await handleDesafiosCommands(sock, m, text, from)) return;
-                if (await handleAtividadesCommands(sock, m, text, from)) return;
-                if (await handleViagemCommands(sock, m, text, from)) return;
-                if (await handleMapaCommands(sock, m, text, from)) return;
-                if (await handleLocalizacaoCommands(sock, m, text, from)) return;
-                if (await handleCombatesCommands(sock, m, text, from)) return;
-                if (await handleVincularCommands(sock, m, text, from)) return;
-                if (await handleResetCommand(sock, m, text, from)) return;
-                if (await handleInventarioCommands(sock, m, text, from)) return;
-                if (await handleAtividadesInfoCommands(sock, m, text, from)) return;
-                if (await handleComboCommands(sock, m, text, from)) return;
-
-            } catch (err) {
-                console.error('❌ Erro no processamento:', err);
+                cron.schedule('0 2 * * 0', () => {
+                    console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
+                    executarResetAtividades(sock);
+                }, {
+                    scheduled: true,
+                    timezone: "America/Sao_Paulo"
+                });
             }
-        });
-    } catch (err) {
-        isConnecting = false;
-        console.error('❌ [Conexão] Falha crítica ao iniciar socket:', err.message);
-        await delay(10000);
-        connectToWhatsApp();
-    }
+        }
+    });
+
+    sock.ev.on('messages.upsert', async (chatUpdate) => {
+        try {
+            if (!chatUpdate.messages || !chatUpdate.messages[0]) return;
+            const m = chatUpdate.messages[0];
+            if (m.key.fromMe || !m.message) return;
+
+            const rawText = m.message.conversation ||
+                            m.message.extendedTextMessage?.text ||
+                            m.message.imageMessage?.caption ||
+                            m.message.videoMessage?.caption || '';
+
+            const text = rawText.trim().toLowerCase();
+            const from = m.key.remoteJid;
+
+            if (!text) return;
+
+            // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
+            if (handleLevelCommands && await handleLevelCommands(sock, m, text, from)) return;
+            if (await handleQuizCommands(sock, m, text, from)) return;
+            if (await handleInfoCommands(sock, m, text, from)) return;
+            if (await handleInfohabCommands(sock, m, text, from)) return;
+            if (await handleEfeitosCommands(sock, m, text, from)) return;
+            if (await handleDesafiosCommands(sock, m, text, from)) return;
+            if (await handleAtividadesCommands(sock, m, text, from)) return;
+            if (await handleViagemCommands(sock, m, text, from)) return;
+            if (await handleMapaCommands(sock, m, text, from)) return;
+            if (await handleLocalizacaoCommands(sock, m, text, from)) return;
+            if (await handleCombatesCommands(sock, m, text, from)) return;
+            if (await handleVincularCommands(sock, m, text, from)) return;
+            if (await handleResetCommand(sock, m, text, from)) return;
+            if (await handleInventarioCommands(sock, m, text, from)) return;
+            if (await handleAtividadesInfoCommands(sock, m, text, from)) return;
+            if (await handleComboCommands(sock, m, text, from)) return;
+
+        } catch (err) {
+            console.error('❌ Erro no processamento:', err);
+        }
+    });
 }
 
 connectToWhatsApp();
+```[cite: 3]

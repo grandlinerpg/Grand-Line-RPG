@@ -102,7 +102,7 @@ function initAtividades() {
           <div class="inventory-text">
             <div class="inventory-name-qty">
               <span class="inventory-name">${nomeAtividade}</span>
-              <span class="inventory-qty" title="Realizadas / Limite">${feitasJogador}/${limiteAtividade}</span>
+              <span class="inventory-qty" title="Realizadas / Limite">${feitasJogador} / ${limiteAtividade}</span>
             </div>
           </div>
         </div>

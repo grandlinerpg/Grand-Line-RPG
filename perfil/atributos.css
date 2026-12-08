@@ -22,29 +22,6 @@
   max-width:500px;
 }
 
-
-/* FECHAR */
-
-.points-modal .distribuir-close-btn,
-.attributes-modal .attributes-close-btn{
-  position:absolute;
-  top:8px;
-  right:8px;
-  width:40px;
-  height:40px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  background:none;
-  border:none;
-  color:#f6d365;
-  font-size:30px;
-  line-height:1;
-  cursor:pointer;
-  z-index:1000;
-  transition:0.3s;
-}
-
 .points-modal .distribuir-close-btn:hover,
 .attributes-modal .attributes-close-btn:hover{
   transform:scale(1.1);

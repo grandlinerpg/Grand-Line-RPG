@@ -3,7 +3,7 @@ const {
     initAuthCreds,
     BufferJSON,
     proto,
-    DisconnectReason, 
+    DisconnectReason,
     fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 const express = require('express');
@@ -127,40 +127,25 @@ function sanitizeFirebaseKey(key) {
     return String(key ?? '').replace(/[.#$[\]/%]/g, '_');
 }
 
-function sanitizePayloadKeys(obj) {
-    if (obj === null || obj === undefined) return obj;
-    if (Array.isArray(obj)) {
-        return obj.map((item) => sanitizePayloadKeys(item));
-    }
-    if (typeof obj === 'object') {
-        const cleaned = {};
-        for (const k of Object.keys(obj)) {
-            const safeKey = sanitizeFirebaseKey(k);
-            const val = obj[k];
-            if (val !== undefined) {
-                cleaned[safeKey] = sanitizePayloadKeys(val);
-            }
-        }
-        return cleaned;
-    }
-    return obj;
+function serializeAuthValue(data) {
+    return JSON.stringify(data, BufferJSON.replacer);
 }
 
-function serializeWithBufferJSON(data) {
-    const raw = JSON.parse(JSON.stringify(data, BufferJSON.replacer));
-    return sanitizePayloadKeys(raw);
-}
-
-function deserializeWithBufferJSON(data) {
-    if (data === null || data === undefined) return null;
-    return JSON.parse(JSON.stringify(data), BufferJSON.reviver);
+function deserializeAuthValue(raw) {
+    if (raw === null || raw === undefined) return null;
+    const jsonStr = typeof raw === 'string'
+        ? raw
+        : (typeof raw === 'object' && typeof raw.data === 'string'
+            ? raw.data
+            : JSON.stringify(raw, BufferJSON.replacer));
+    return JSON.parse(jsonStr, BufferJSON.reviver);
 }
 
 async function firebaseGet(path) {
     try {
         const res = await axios.get(`${FIREBASE_URL}/baileys_auth/${path}.json`);
         if (res.data === null || res.data === undefined) return null;
-        return deserializeWithBufferJSON(res.data);
+        return deserializeAuthValue(res.data);
     } catch (err) {
         if (err?.response?.status === 404) return null;
         console.error(`[Firebase Auth] Erro ao ler ${path}:`, err.message);
@@ -173,11 +158,11 @@ async function firebasePut(path, value) {
         return firebaseDelete(path);
     }
     try {
-        const payload = serializeWithBufferJSON(value);
-        if (payload === null || payload === undefined) {
+        const serialized = serializeAuthValue(value);
+        if (!serialized) {
             return firebaseDelete(path);
         }
-        await axios.put(`${FIREBASE_URL}/baileys_auth/${path}.json`, payload);
+        await axios.put(`${FIREBASE_URL}/baileys_auth/${path}.json`, { data: serialized });
     } catch (err) {
         if (err?.response?.status === 404) return;
         console.error(`[Firebase Auth] Erro ao salvar ${path}:`, err.message);
@@ -211,6 +196,18 @@ function convertAppStateSyncKey(value) {
     return value;
 }
 
+function isValidSessionRecord(value) {
+    if (!value || typeof value !== 'object') return false;
+    if (value._sessions && typeof value._sessions === 'object') {
+        for (const entry of Object.values(value._sessions)) {
+            if (!entry || typeof entry !== 'object' || !entry.chains || typeof entry.chains !== 'object') {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 async function useFirebaseAuthState() {
     const loadedCreds = await firebaseGet('creds');
     const hasValidSession = Boolean(loadedCreds?.noiseKey && loadedCreds?.signedIdentityKey);
@@ -226,10 +223,20 @@ async function useFirebaseAuthState() {
             const data = {};
             for (const id of ids || []) {
                 const safeId = sanitizeFirebaseKey(id);
-                let value = await firebaseGet(`keys/${safeType}/${safeId}`);
+                const keyPath = `keys/${safeType}/${safeId}`;
+                let value = await firebaseGet(keyPath);
+
+                if (value !== null && value !== undefined && type === 'session') {
+                    if (!isValidSessionRecord(value)) {
+                        await firebaseDelete(keyPath);
+                        value = null;
+                    }
+                }
+
                 if (value !== null && value !== undefined && type === 'app-state-sync-key') {
                     value = convertAppStateSyncKey(value);
                 }
+
                 if (value !== null && value !== undefined) {
                     data[id] = value;
                 }

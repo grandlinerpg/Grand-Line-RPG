@@ -22,12 +22,6 @@
   max-width:500px;
 }
 
-.points-modal .distribuir-close-btn:hover,
-.attributes-modal .attributes-close-btn:hover{
-  transform:scale(1.1);
-  color:#fff;
-}
-
 
 /* LISTA */
 

@@ -10,6 +10,7 @@ const {
 } = require('../index');
 
 const CLOUDINARY_BASE = 'https://res.cloudinary.com/djh45admn/image/upload/v1778334616';
+const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 const IMAGEM_PADRAO = 'https://res.cloudinary.com/djh45admn/image/upload/v1778336777/Picsart_26-05-07_12-17-03-057_nkedrn.png';
 
 const batalhas = {};
@@ -17,6 +18,15 @@ const batalhas = {};
 function limparId(id) {
     if (!id) return '';
     return String(id).split('@')[0].split(':')[0].replace(/\D/g, '').trim();
+}
+
+function normalizarTexto(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
 }
 
 function gerarSlugPersonagem(charName) {
@@ -40,6 +50,13 @@ function obterUrlImagemPersonagem(character) {
     return `${CLOUDINARY_BASE}/${gerarSlugPersonagem(character?.charName)}.png`;
 }
 
+function obterUrlImagemHabilidade(skill) {
+    const img = String(skill?.img || '').trim();
+    if (!img) return null;
+    if (/^https?:\/\//i.test(img)) return img;
+    return `${CLOUDINARY_HABILIDADES}/${img}${/\.[a-z0-9]{3,4}$/i.test(img) ? '' : '.jpg'}`;
+}
+
 async function baixarImagemBuffer(url) {
     const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
     return Buffer.from(res.data);
@@ -54,6 +71,17 @@ async function obterBufferImagemPersonagem(character) {
         } catch (e2) {
             return null;
         }
+    }
+}
+
+async function obterBufferImagemHabilidade(skill) {
+    const url = obterUrlImagemHabilidade(skill);
+    if (!url) return null;
+    try {
+        return await baixarImagemBuffer(url);
+    } catch (e) {
+        console.error(`Erro ao baixar imagem da habilidade "${skill?.nome}":`, e.message);
+        return null;
     }
 }
 
@@ -75,6 +103,149 @@ function buscarUidPlayer(playersData, idBuscado) {
 
         return numLid === idLimpo || numN === idLimpo;
     });
+}
+
+function entradasObjeto(obj) {
+    if (!obj || typeof obj !== 'object') return [];
+    return Object.entries(obj).filter(([, v]) => v && typeof v === 'object');
+}
+
+function normalizarChaveAtributo(chave) {
+    const k = normalizarTexto(chave);
+    if (['for', 'str', 'forca'].includes(k)) return 'str';
+    if (['agi', 'agilidade'].includes(k)) return 'agi';
+    if (['dex', 'destreza'].includes(k)) return 'dex';
+    if (['res', 'resistencia'].includes(k)) return 'res';
+    if (['stm', 'sta', 'stamina'].includes(k)) return 'sta';
+    if (['hp', 'vida'].includes(k)) return 'hp';
+    return null;
+}
+
+function obterRotuloAtributo(chaveNormalizada) {
+    const mapa = {
+        str: 'For',
+        agi: 'Agi',
+        dex: 'Dex',
+        res: 'Res',
+        sta: 'Stm',
+        hp: 'HP'
+    };
+    return mapa[chaveNormalizada] || chaveNormalizada;
+}
+
+function listarSkillsPassivasJogador(playerInfo, bancoHabilidades) {
+    const skillsObj = playerInfo?.skills || playerInfo?.player?.skills;
+    if (!skillsObj || typeof skillsObj !== 'object' || !bancoHabilidades || typeof bancoHabilidades !== 'object') {
+        return [];
+    }
+
+    const idsPossuidos = new Set();
+    const nomesPossuidos = new Set();
+
+    for (const [chave, valor] of Object.entries(skillsObj)) {
+        if (!valor) continue;
+        idsPossuidos.add(chave);
+        nomesPossuidos.add(normalizarTexto(chave));
+        if (typeof valor === 'string') {
+            nomesPossuidos.add(normalizarTexto(valor));
+        } else if (typeof valor === 'object' && valor.nome) {
+            nomesPossuidos.add(normalizarTexto(valor.nome));
+        }
+    }
+
+    const passivas = [];
+    const jaAdicionadas = new Set();
+
+    for (const [, subs] of entradasObjeto(bancoHabilidades)) {
+        for (const [, skills] of entradasObjeto(subs)) {
+            for (const [id, skill] of entradasObjeto(skills)) {
+                const categoria = normalizarTexto(skill.categoria);
+                if (categoria !== 'passiva') continue;
+
+                const nomeNorm = normalizarTexto(skill.nome);
+                const possui = idsPossuidos.has(id) || (nomeNorm && nomesPossuidos.has(nomeNorm));
+
+                if (possui && !jaAdicionadas.has(id)) {
+                    jaAdicionadas.add(id);
+                    passivas.push({ id, skill });
+                }
+            }
+        }
+    }
+
+    return passivas;
+}
+
+function aplicarPassivasNoJogador(playerInfo, arenaPlayer, bancoHabilidades) {
+    const statsBase = playerInfo?.player?.stats || playerInfo?.stats || {};
+
+    arenaPlayer.str = Number(arenaPlayer.str ?? statsBase.str ?? 0);
+    arenaPlayer.res = Number(arenaPlayer.res ?? statsBase.res ?? 0);
+    arenaPlayer.dex = Number(arenaPlayer.dex ?? statsBase.dex ?? 0);
+    arenaPlayer.agi = Number(arenaPlayer.agi ?? statsBase.agi ?? 0);
+    arenaPlayer.sta = Number(arenaPlayer.sta ?? statsBase.sta ?? statsBase.stm ?? 100);
+    arenaPlayer.hp = Number(arenaPlayer.hp ?? statsBase.hp ?? 100);
+
+    const passivas = listarSkillsPassivasJogador(playerInfo, bancoHabilidades);
+    const cardsPassivas = [];
+
+    for (const { skill } of passivas) {
+        const linhasAtributos = [];
+        const attrsSkill = skill.atributos;
+
+        if (attrsSkill && typeof attrsSkill === 'object') {
+            for (const [chaveRaw, valorRaw] of Object.entries(attrsSkill)) {
+                const chaveNorm = normalizarChaveAtributo(chaveRaw);
+                if (!chaveNorm) continue;
+
+                const mod = Number(valorRaw);
+                if (!Number.isFinite(mod) || mod === 0) continue;
+
+                const valorAntes = Number(arenaPlayer[chaveNorm]) || 0;
+                const valorDepois = valorAntes + mod;
+                arenaPlayer[chaveNorm] = valorDepois;
+
+                const sinal = mod > 0 ? '+' : '-';
+                const absMod = Math.abs(mod);
+                const rotulo = obterRotuloAtributo(chaveNorm);
+
+                linhasAtributos.push(`> ${rotulo}: ${valorAntes} ${sinal} ${absMod} = ${valorDepois}`);
+            }
+        }
+
+        cardsPassivas.push({
+            skill,
+            linhasAtributos
+        });
+    }
+
+    return cardsPassivas;
+}
+
+async function enviarCardPassivaArena(sock, from, itemPassiva) {
+    try {
+        const { skill, linhasAtributos } = itemPassiva;
+        const nomeFormatado = String(skill?.nome || 'PASSIVA').toUpperCase();
+        const descricao = String(skill?.description || skill?.descricao || '').trim();
+
+        let caption = `*${nomeFormatado}*`;
+        if (descricao) {
+            caption += `\n\n${descricao}`;
+        }
+        if (linhasAtributos && linhasAtributos.length > 0) {
+            caption += `\n\n${linhasAtributos.join('\n')}`;
+        }
+
+        const imagemBuffer = await obterBufferImagemHabilidade(skill);
+
+        if (imagemBuffer) {
+            await sock.sendMessage(from, { image: imagemBuffer, caption });
+        } else {
+            await sock.sendMessage(from, { text: caption });
+        }
+    } catch (e) {
+        console.error('Erro ao enviar card de passiva:', e.message);
+    }
 }
 
 function limparTimersBatalha(bat) {
@@ -134,41 +305,37 @@ async function comecarCombateDeFato(grupoJid, sock) {
     const socketParaEnviar = sock || bat.sock;
 
     let playersData = {};
+    let bancoHabilidades = {};
     try {
-        const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
+        const [playersRes, habilidadesRes] = await Promise.all([
+            axios.get(`${FIREBASE_URL}/players.json`),
+            axios.get(`${FIREBASE_URL}/habilidades.json`)
+        ]);
         playersData = playersRes.data || {};
+        bancoHabilidades = habilidadesRes.data || {};
     } catch (e) {
-        console.error('Erro ao buscar dados dos players para inicio do combate:', e.message);
+        console.error('Erro ao buscar dados dos players/habilidades para inicio do combate:', e.message);
     }
 
     const uidP1 = bat.p1.uid || buscarUidPlayer(playersData, bat.p1.numero || bat.p1.lid);
     const uidP2 = bat.p2.uid || buscarUidPlayer(playersData, bat.p2.numero || bat.p2.lid);
+
+    if (uidP1) bat.p1.uid = uidP1;
+    if (uidP2) bat.p2.uid = uidP2;
 
     const p1Info = uidP1 ? playersData[uidP1] : null;
     const p2Info = uidP2 ? playersData[uidP2] : null;
 
     const essenciasTurno1 = calcularEssencias(1);
     bat.turnoAtual = 1;
-
-    if (p1Info?.stats) {
-        bat.p1.hp = Number(bat.p1.hp ?? p1Info.stats.hp ?? 100);
-        bat.p1.res = Number(bat.p1.res ?? p1Info.stats.res ?? 0);
-        bat.p1.sta = Number(bat.p1.sta ?? p1Info.stats.sta ?? p1Info.stats.stm ?? 100);
-    }
     bat.p1.essencias = essenciasTurno1;
-
-    if (p2Info?.stats) {
-        bat.p2.hp = Number(bat.p2.hp ?? p2Info.stats.hp ?? 100);
-        bat.p2.res = Number(bat.p2.res ?? p2Info.stats.res ?? 0);
-        bat.p2.sta = Number(bat.p2.sta ?? p2Info.stats.sta ?? p2Info.stats.stm ?? 100);
-    }
     bat.p2.essencias = essenciasTurno1;
 
-    const statsP1 = p1Info?.stats || {};
-    const statsP2 = p2Info?.stats || {};
+    const cardsPassivasP1 = p1Info ? aplicarPassivasNoJogador(p1Info, bat.p1, bancoHabilidades) : [];
+    const cardsPassivasP2 = p2Info ? aplicarPassivasNoJogador(p2Info, bat.p2, bancoHabilidades) : [];
 
-    const agiDexP1 = (Number(statsP1.agi) || 0) + (Number(statsP1.dex) || 0);
-    const agiDexP2 = (Number(statsP2.agi) || 0) + (Number(statsP2.dex) || 0);
+    const agiDexP1 = (Number(bat.p1.agi) || 0) + (Number(bat.p1.dex) || 0);
+    const agiDexP2 = (Number(bat.p2.agi) || 0) + (Number(bat.p2.dex) || 0);
 
     let primeiroEscolhido = 1;
     let textoDetalheIniciativa = '';
@@ -190,8 +357,18 @@ async function comecarCombateDeFato(grupoJid, sock) {
     bat.primeiroDoCombate = primeiroEscolhido;
 
     if (socketParaEnviar) {
-        if (p1Info) await enviarCardApresentacaoArena(socketParaEnviar, grupoJid, p1Info, bat.p1);
-        if (p2Info) await enviarCardApresentacaoArena(socketParaEnviar, grupoJid, p2Info, bat.p2);
+        if (p1Info) {
+            await enviarCardApresentacaoArena(socketParaEnviar, grupoJid, p1Info, bat.p1);
+            for (const passivaItem of cardsPassivasP1) {
+                await enviarCardPassivaArena(socketParaEnviar, grupoJid, passivaItem);
+            }
+        }
+        if (p2Info) {
+            await enviarCardApresentacaoArena(socketParaEnviar, grupoJid, p2Info, bat.p2);
+            for (const passivaItem of cardsPassivasP2) {
+                await enviarCardPassivaArena(socketParaEnviar, grupoJid, passivaItem);
+            }
+        }
 
         await socketParaEnviar.sendMessage(grupoJid, { text: textoDetalheIniciativa });
     }
@@ -291,10 +468,10 @@ async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) 
 
         const charName = (character.charName || playerInfo.nome || 'Lutador').toUpperCase();
 
-        const str = stats.str ?? 0;
+        const str = arenaPlayer?.str ?? stats.str ?? 0;
         const res = arenaPlayer?.res ?? stats.res ?? 0;
-        const dex = stats.dex ?? 0;
-        const agi = stats.agi ?? 0;
+        const dex = arenaPlayer?.dex ?? stats.dex ?? 0;
+        const agi = arenaPlayer?.agi ?? stats.agi ?? 0;
         const sta = arenaPlayer?.sta ?? stats.sta ?? stats.stm ?? 0;
         const hp = arenaPlayer?.hp ?? stats.hp ?? 0;
 

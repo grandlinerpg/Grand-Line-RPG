@@ -279,6 +279,31 @@ function calcularEssencias(turno) {
     return Math.min(10, ess);
 }
 
+function normalizarGastosJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.gastosStmTurno;
+    if (!raw) {
+        playerObj.gastosStmTurno = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.skill)
+        .map(item => ({
+            skill: String(item.skill).trim(),
+            gasto: Number(item.gasto) || 0
+        }));
+    playerObj.gastosStmTurno = normalizada;
+    return normalizada;
+}
+
+function normalizarArenaDados(arenaObj) {
+    if (!arenaObj || typeof arenaObj !== 'object') return arenaObj;
+    if (arenaObj.p1) normalizarGastosJogador(arenaObj.p1);
+    if (arenaObj.p2) normalizarGastosJogador(arenaObj.p2);
+    return arenaObj;
+}
+
 function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     limparTimersBatalha(batalhas[grupoJid]);
 
@@ -432,17 +457,31 @@ async function obterArenaAtiva(grupoJid) {
     try {
         const res = await axios.get(`${FIREBASE_URL}/arenas_ativas/${chaveGrupo}.json`);
         if (res.data) {
-            batalhas[grupoJid] = { ...(batalhas[grupoJid] || {}), ...res.data };
+            const dadosFirebase = { ...res.data };
+            if (!Object.prototype.hasOwnProperty.call(dadosFirebase, 'p1')) {
+                dadosFirebase.p1 = batalhas[grupoJid]?.p1 || {};
+            }
+            if (!Object.prototype.hasOwnProperty.call(dadosFirebase, 'p2')) {
+                dadosFirebase.p2 = batalhas[grupoJid]?.p2 || {};
+            }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'gastosStmTurno')) {
+                dadosFirebase.p1.gastosStmTurno = batalhas[grupoJid]?.p1?.gastosStmTurno || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'gastosStmTurno')) {
+                dadosFirebase.p2.gastosStmTurno = batalhas[grupoJid]?.p2?.gastosStmTurno || [];
+            }
+            batalhas[grupoJid] = normalizarArenaDados({ ...(batalhas[grupoJid] || {}), ...dadosFirebase });
             return batalhas[grupoJid];
         }
-        return batalhas[grupoJid] || null;
+        return batalhas[grupoJid] ? normalizarArenaDados(batalhas[grupoJid]) : null;
     } catch (e) {
-        return batalhas[grupoJid] || null;
+        return batalhas[grupoJid] ? normalizarArenaDados(batalhas[grupoJid]) : null;
     }
 }
 
 async function salvarArenaAtiva(grupoJid, dadosBatalha) {
     const chaveGrupo = grupoJid.replace('@g.us', '');
+    normalizarArenaDados(dadosBatalha);
     batalhas[grupoJid] = dadosBatalha;
     
     const dadosParaSalvar = { ...dadosBatalha };
@@ -472,13 +511,8 @@ async function resetarArenaAguardando(grupoJid, batAtual) {
 }
 
 function formatarListaGastosStm(arenaPlayer) {
-    const raw = arenaPlayer?.gastosStmTurno;
-    if (!raw) return '';
-
-    const itens = Array.isArray(raw) ? raw : Object.values(raw);
-    const linhas = itens
-        .filter(item => item && typeof item === 'object' && item.skill)
-        .map(item => `-${Number(item.gasto) || 0} Stm ${String(item.skill).trim()}`);
+    const itens = normalizarGastosJogador(arenaPlayer);
+    const linhas = itens.map(item => `-${Number(item.gasto) || 0} Stm ${String(item.skill).trim()}`);
 
     if (!linhas.length) return '';
     return `\n\n${linhas.join('\n')}`;
@@ -636,7 +670,8 @@ async function handleCombatesCommands(sock, m, text, from) {
         const bat = await obterArenaAtiva(from);
         if (!bat || bat.fase !== 'em_combate') return true;
 
-        const jogadorQueCombouObj = bat[`p${bat.jogadorVez}`];
+        const vezAnterior = bat.jogadorVez;
+        const jogadorQueCombouObj = bat[`p${vezAnterior}`];
 
         // Troca de jogador
         if (bat.jogadorVez === 1) {
@@ -645,20 +680,7 @@ async function handleCombatesCommands(sock, m, text, from) {
             bat.jogadorVez = 1;
         }
 
-        // Se a vez voltar para quem abriu o combate, avança 1 Turno completo
-        if (bat.jogadorVez === (bat.primeiroDoCombate || 1)) {
-            bat.turnoAtual = (bat.turnoAtual || 1) + 1;
-            // Reseta e atualiza as essências de ambos os jogadores para o novo turno
-            const novasEssencias = calcularEssencias(bat.turnoAtual);
-            if (bat.p1) {
-                bat.p1.essencias = novasEssencias;
-                bat.p1.gastosStmTurno = [];
-            }
-            if (bat.p2) {
-                bat.p2.essencias = novasEssencias;
-                bat.p2.gastosStmTurno = [];
-            }
-        }
+        const completouCicloTurno = bat.jogadorVez === (bat.primeiroDoCombate || 1);
 
         // Decrementa cooldowns do jogador que VAI JOGAR AGORA
         const proximoJogadorObj = bat[`p${bat.jogadorVez}`];
@@ -673,7 +695,7 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         await salvarArenaAtiva(from, bat);
 
-        // 1. Envia Card do jogador que combou
+        // 1. Envia Card do jogador que combou (ainda com os gastos do turno que ele acabou de jogar)
         try {
             const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
             const playersData = playersRes.data || {};
@@ -684,6 +706,21 @@ async function handleCombatesCommands(sock, m, text, from) {
             }
         } catch (e) {
             console.error('Erro ao buscar dados do jogador que combou no !prox:', e.message);
+        }
+
+        // Se a vez voltar para quem abriu o combate, avança 1 Turno completo e reseta os gastos do turno no Firebase
+        if (completouCicloTurno) {
+            bat.turnoAtual = (bat.turnoAtual || 1) + 1;
+            const novasEssencias = calcularEssencias(bat.turnoAtual);
+            if (bat.p1) {
+                bat.p1.essencias = novasEssencias;
+                bat.p1.gastosStmTurno = [];
+            }
+            if (bat.p2) {
+                bat.p2.essencias = novasEssencias;
+                bat.p2.gastosStmTurno = [];
+            }
+            await salvarArenaAtiva(from, bat);
         }
 
         // 2. Envia a mensagem do novo turno com as essências individuais atualizadas

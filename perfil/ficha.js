@@ -278,15 +278,21 @@ window.abrirFicha = async function(
     const stmRank = { 1: 2, 2: 4, 3: 8, 4: 15, 5: 20 };
     const rankNum = Number(skill.rank) || 1;
     const valorMaestriaAtual = MAESTRIA_VALORES[rankNum]?.[nivelSkill] ?? 2;
+    const ehPassiva = skill.categoria === "Passiva";
+    const permiteAtributosExtras = ["Passiva", "Suporte", "Suplementar"].includes(skill.categoria);
 
-    // STM sempre
-    atualizarAtributo(
-        "atributo-stm",
-        "ficha-stm",
-        skill.atributos?.stm !== "" && skill.atributos?.stm !== undefined
-            ? skill.atributos.stm
-            : stmRank[rankNum]
-    );
+    // STM: oculto se for Passiva; caso contrário exibe manual ou padrão do rank
+    if(ehPassiva){
+        atualizarAtributo("atributo-stm", "ficha-stm", null);
+    }else{
+        atualizarAtributo(
+            "atributo-stm",
+            "ficha-stm",
+            skill.atributos?.stm !== "" && skill.atributos?.stm !== undefined
+                ? skill.atributos.stm
+                : stmRank[rankNum]
+        );
+    }
 
     // ATK somente ofensivo
     let atkFinal = null;
@@ -318,6 +324,30 @@ window.abrirFicha = async function(
         "ficha-pow",
         skill.atributos?.pow
     );
+
+    // Atributos extras (Passiva, Suporte, Suplementar): só exibem se existirem em skill.atributos e forem != 0
+    const atributosExtras = [
+        ["str", "atributo-str", "ficha-str"],
+        ["res", "atributo-res", "ficha-res"],
+        ["agi", "atributo-agi", "ficha-agi"],
+        ["dex", "atributo-dex", "ficha-dex"],
+        ["hp",  "atributo-hp",  "ficha-hp"],
+        ["sta", "atributo-sta", "ficha-sta"]
+    ];
+
+    for(const [chave, idBloco, idTexto] of atributosExtras){
+        const rawVal = permiteAtributosExtras ? skill.atributos?.[chave] : null;
+        const numVal = Number(rawVal);
+        const temValorValido =
+            permiteAtributosExtras &&
+            rawVal !== undefined &&
+            rawVal !== null &&
+            rawVal !== "" &&
+            !Number.isNaN(numVal) &&
+            numVal !== 0;
+
+        atualizarAtributo(idBloco, idTexto, temValorValido ? numVal : null);
+    }
 
     const cooldownRank = {
         1: 1,

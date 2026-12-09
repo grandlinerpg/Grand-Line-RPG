@@ -100,6 +100,24 @@ function buscarHabilidadePorNome(banco, nomeBusca) {
     return encontrada;
 }
 
+function jogadorPossuiSkill(jogadorInfo, idSkill, nomeSkill) {
+    const skillsObj = jogadorInfo?.skills || jogadorInfo?.player?.skills;
+    if (!skillsObj || typeof skillsObj !== 'object') return false;
+
+    if (idSkill && Object.prototype.hasOwnProperty.call(skillsObj, idSkill) && skillsObj[idSkill]) {
+        return true;
+    }
+
+    const alvo = normalizar(nomeSkill);
+    return Object.entries(skillsObj).some(([chave, valor]) => {
+        if (!valor) return false;
+        if (normalizar(chave) === alvo) return true;
+        if (typeof valor === 'string' && normalizar(valor) === alvo) return true;
+        if (typeof valor === 'object' && valor.nome && normalizar(valor.nome) === alvo) return true;
+        return false;
+    });
+}
+
 function obterAtributoBaseSkill(skill, tipo = 'atk') {
     const rank = Number(skill.rank) || 1;
     const baseRank = ATRIBUTOS_RANK[rank] || {};
@@ -202,6 +220,7 @@ async function handleComboCommands(sock, m, text, from) {
         }
 
         const skill = habResult.skill;
+        const skillId = habResult.id;
         const categoriaSkill = String(skill.categoria || '').trim().toLowerCase();
         const skillRank = Number(skill.rank) || 1;
         const skillNomeFormatado = String(skill.nome).toUpperCase();
@@ -228,6 +247,12 @@ async function handleComboCommands(sock, m, text, from) {
 
         if (!jogadorArena.uid) jogadorArena.uid = buscarUidPlayer(playersData, jogadorArena.numero || jogadorArena.lid);
         if (!oponenteArena.uid) oponenteArena.uid = buscarUidPlayer(playersData, oponenteArena.numero || oponenteArena.lid);
+
+        const jogadorInfo = playersData[jogadorArena.uid] || buscarJogadorPorSender(playersData, senderId);
+        if (!jogadorPossuiSkill(jogadorInfo, skillId, skill.nome)) {
+            await sock.sendMessage(from, { text: `❌ Você não possui a habilidade "*${skill.nome}*"!` }, { quoted: m });
+            return true;
+        }
 
         // Garante que o jogador possui o contador de essências individual inicializado no turno atual
         const essenciaNecessaria = obterCustoEssencia(skillRank);
@@ -302,7 +327,6 @@ async function handleComboCommands(sock, m, text, from) {
             }
         }
 
-        const jogadorInfo = playersData[jogadorArena.uid] || buscarJogadorPorSender(playersData, senderId);
         const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
         const forAtual = Number(statsBase.str) || 0;
         const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm')) || 2;

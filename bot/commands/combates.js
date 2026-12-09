@@ -135,19 +135,6 @@ function obterRotuloAtributo(chaveNormalizada) {
     return mapa[chaveNormalizada] || chaveNormalizada;
 }
 
-function registrarGastoStmTurno(arenaPlayer, nomeSkill, custoStm) {
-    if (!arenaPlayer) return;
-    if (!Array.isArray(arenaPlayer.gastosStmTurno)) {
-        arenaPlayer.gastosStmTurno = [];
-    }
-    const valorAbs = Math.abs(Number(custoStm) || 0);
-    if (!valorAbs) return;
-    arenaPlayer.gastosStmTurno.push({
-        skill: String(nomeSkill || 'Habilidade').trim(),
-        custo: valorAbs
-    });
-}
-
 function listarSkillsPassivasJogador(playerInfo, bancoHabilidades) {
     const skillsObj = playerInfo?.skills || playerInfo?.player?.skills;
     if (!skillsObj || typeof skillsObj !== 'object' || !bancoHabilidades || typeof bancoHabilidades !== 'object') {
@@ -484,6 +471,19 @@ async function resetarArenaAguardando(grupoJid, batAtual) {
     await salvarArenaAtiva(grupoJid, arenaReset);
 }
 
+function formatarListaGastosStm(arenaPlayer) {
+    const raw = arenaPlayer?.gastosStmTurno;
+    if (!raw) return '';
+
+    const itens = Array.isArray(raw) ? raw : Object.values(raw);
+    const linhas = itens
+        .filter(item => item && typeof item === 'object' && item.skill)
+        .map(item => `-${Number(item.gasto) || 0} Stm ${String(item.skill).trim()}`);
+
+    if (!linhas.length) return '';
+    return `\n\n${linhas.join('\n')}`;
+}
+
 async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) {
     try {
         if (!playerInfo) return;
@@ -505,15 +505,7 @@ async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) 
                       `> Dex: ${dex} | Agi: ${agi}\n` +
                       `> Stm: ${sta} | HP: ${hp}`;
 
-        const gastosStm = Array.isArray(arenaPlayer?.gastosStmTurno) ? arenaPlayer.gastosStmTurno : [];
-        if (gastosStm.length > 0) {
-            const linhasGastos = gastosStm
-                .filter(item => item && item.skill && Number.isFinite(Number(item.custo)) && Number(item.custo) !== 0)
-                .map(item => `-${Math.abs(Number(item.custo))} Stm ${String(item.skill).trim()}`);
-            if (linhasGastos.length > 0) {
-                caption += `\n\n${linhasGastos.join('\n')}`;
-            }
-        }
+        caption += formatarListaGastosStm(arenaPlayer);
 
         const imagemBuffer = await obterBufferImagemPersonagem(character);
 
@@ -658,8 +650,14 @@ async function handleCombatesCommands(sock, m, text, from) {
             bat.turnoAtual = (bat.turnoAtual || 1) + 1;
             // Reseta e atualiza as essências de ambos os jogadores para o novo turno
             const novasEssencias = calcularEssencias(bat.turnoAtual);
-            if (bat.p1) bat.p1.essencias = novasEssencias;
-            if (bat.p2) bat.p2.essencias = novasEssencias;
+            if (bat.p1) {
+                bat.p1.essencias = novasEssencias;
+                bat.p1.gastosStmTurno = [];
+            }
+            if (bat.p2) {
+                bat.p2.essencias = novasEssencias;
+                bat.p2.gastosStmTurno = [];
+            }
         }
 
         // Decrementa cooldowns do jogador que VAI JOGAR AGORA
@@ -686,11 +684,6 @@ async function handleCombatesCommands(sock, m, text, from) {
             }
         } catch (e) {
             console.error('Erro ao buscar dados do jogador que combou no !prox:', e.message);
-        }
-
-        if (jogadorQueCombouObj) {
-            jogadorQueCombouObj.gastosStmTurno = [];
-            await salvarArenaAtiva(from, bat);
         }
 
         // 2. Envia a mensagem do novo turno com as essências individuais atualizadas
@@ -918,6 +911,5 @@ module.exports = {
     limparTimersBatalha,
     limparId,
     buscarUidPlayer,
-    calcularEssencias,
-    registrarGastoStmTurno
+    calcularEssencias
 };

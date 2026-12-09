@@ -471,7 +471,7 @@ async function useFirebaseAuthState() {
                         tarefas.push(fbDeletePath(subPath));
                     } else {
                         guardarNoCache(subPath, value);
-                        if (DEBUG_SENDERKEY && category === 'sender-key') console.log(`[SenderKey] salva: ${id}`);
+                        if (DEBUG_SENDERKEY && category === 'sender-key');
                         tarefas.push(fbPutSerialized(subPath, value));
                     }
                 }

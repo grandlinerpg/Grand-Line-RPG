@@ -29,6 +29,9 @@ function gerarSlugPersonagem(charName) {
 }
 
 function obterUrlImagemPersonagem(character) {
+    const card = String(character?.card || '').trim();
+    if (card) return card;
+
     const imagem = String(character?.imagem || '').trim();
     if (imagem) {
         if (/^https?:\/\//i.test(imagem)) return imagem;

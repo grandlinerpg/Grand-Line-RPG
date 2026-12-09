@@ -360,6 +360,54 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
 }
 
 async function handleCombatesCommands(sock, m, text, from) {
+    if (text.startsWith('!amistoso')) {
+        const mentionedJid = m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+        if (!mentionedJid) {
+            return await sock.sendMessage(from, { text: '❌ Mencione um jogador! Ex: !amistoso @Jogador' }, { quoted: m });
+        }
+
+        const batAtual = await obterArenaAtiva(from);
+        if (batAtual && batAtual.fase && batAtual.fase !== 'aguardando') {
+            return await sock.sendMessage(from, { text: '⚠️ Já existe um combate em andamento neste grupo!' }, { quoted: m });
+        }
+
+        const senderId = obterJidEfetivo(m, from);
+        const senderLimpo = limparId(senderId);
+        const targetLimpo = limparId(mentionedJid);
+
+        if (senderLimpo === targetLimpo) {
+            return await sock.sendMessage(from, { text: '❌ Você não pode iniciar um amistoso contra si mesmo!' }, { quoted: m });
+        }
+
+        let playersData = {};
+        try {
+            const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
+            playersData = playersRes.data || {};
+        } catch (e) {
+            console.error('Erro ao buscar players no !amistoso:', e.message);
+        }
+
+        const uid1 = buscarUidPlayer(playersData, senderId);
+        const uid2 = buscarUidPlayer(playersData, mentionedJid);
+
+        const p1Data = uid1 ? playersData[uid1] : null;
+        const p2Data = uid2 ? playersData[uid2] : null;
+
+        const desafio = {
+            desafianteLid: p1Data?.number?.LID || senderId,
+            desafianteNum: p1Data?.number?.n || senderLimpo,
+            desafianteNome: p1Data?.character?.charName || p1Data?.nome || m.pushName || senderLimpo,
+            desafianteUid: uid1 || null,
+            desafiadoLid: p2Data?.number?.LID || mentionedJid,
+            desafiadoNum: p2Data?.number?.n || targetLimpo,
+            desafiadoNome: p2Data?.character?.charName || p2Data?.nome || targetLimpo,
+            desafiadoUid: uid2 || null
+        };
+
+        await iniciarCombateAposAceitar(sock, from, desafio, 'AMISTOSO');
+        return true;
+    }
+
     if (text === '!iniciar') {
         const bat = await obterArenaAtiva(from);
         if (!bat) {

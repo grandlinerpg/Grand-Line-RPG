@@ -404,7 +404,7 @@ async function handleComboCommands(sock, m, text, from) {
                                `> Atk: ${atkSkill} + ${forAtual} (For) = ${ataqueTotal}\n\n` +
                                `${textoResumoSimulado}\n\n` +
                                `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
-                               `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}\n\n`;
+                               `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}\n`;
 
             if (imagemBuffer) {
                 await sock.sendMessage(from, { image: imagemBuffer, caption: legendaAtk }, { quoted: m });
@@ -490,7 +490,7 @@ async function handleComboCommands(sock, m, text, from) {
                                `> Def: ${defSkill} + ${metadeFor} (50% For) = ${defTotal}\n\n` +
                                `${textoResumoDef}\n\n` +
                                `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}\n` +
-                               `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}\n\n`;
+                               `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}\n`;
 
             if (imagemBuffer) {
                 await sock.sendMessage(from, { image: imagemBuffer, caption: legendaDef }, { quoted: m });
@@ -576,7 +576,7 @@ async function handleComboCommands(sock, m, text, from) {
                                  `> Atk: ${atkSkill} + ${forAtual} (For) = ${clashTotal}\n\n` +
                                  `${textoResumoClash}\n\n` +
                                  `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}\n` +
-                                 `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}\n\n`;
+                                 `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}\n`;
 
             if (imagemBuffer) {
                 await sock.sendMessage(from, { image: imagemBuffer, caption: legendaClash }, { quoted: m });

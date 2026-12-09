@@ -359,9 +359,11 @@ window.abrirFicha = async function(
 
     let cooldownValor;
 
-    if (skill.categoria === "Equipamento") {
+    if(ehPassiva){
+        cooldownValor = null;
+    }else if(skill.categoria === "Equipamento"){
         cooldownValor = skill.cooldown || "";
-    } else {
+    }else{
         const cooldownBase = cooldownRank[skill.rank] ?? "-";
         cooldownValor =
             skill.cooldown !== ""

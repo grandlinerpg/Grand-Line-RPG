@@ -363,12 +363,15 @@ async function handleComboCommands(sock, m, text, from) {
         }
 
         const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
-        const forAtual = Number(statsBase.str) || 0;
+        const forAtual = Number(jogadorArena.str ?? statsBase.str) || 0;
         const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
 
         const opInfo = playersData[oponenteArena.uid] || {};
         const opStats = opInfo.player?.stats || opInfo.stats || {};
 
+        if (jogadorArena.str === undefined) jogadorArena.str = Number(statsBase.str) || 0;
+        if (jogadorArena.agi === undefined) jogadorArena.agi = Number(statsBase.agi) || 0;
+        if (jogadorArena.dex === undefined) jogadorArena.dex = Number(statsBase.dex) || 0;
         if (jogadorArena.hp === undefined) jogadorArena.hp = Number(statsBase.hp) || 100;
         if (jogadorArena.sta === undefined) jogadorArena.sta = Number(statsBase.sta ?? statsBase.stm ?? statsBase.sta) || 100;
         if (jogadorArena.res === undefined) jogadorArena.res = Number(statsBase.res) || 0;

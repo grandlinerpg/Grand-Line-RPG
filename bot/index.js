@@ -33,6 +33,11 @@ const GRUPOS_PERMITIDOS = [
     '120363411388017464@g.us'
 ];
 
+// OPÇÕES DE DIAGNÓSTICO E FILTROS (podem ser trocadas por variáveis de ambiente na Render)
+const DEBUG_SENDERKEY = process.env.DEBUG_SENDERKEY !== '0'; // logs [SenderKey] (ligado por padrão)
+const DEBUG_GRUPOS = process.env.DEBUG_GRUPOS === '1';       // log [Msg grupo] (desligado por padrão)
+const IDADE_MAX_MSG_MS = 3 * 60 * 1000;                      // ignora mensagens mais velhas que 3 min (reentregas após reconexão)
+
 // IMPORTAÇÃO DO MÓDULO DE LEVEL (Ajuste o caminho se estiver em ./level ou ./commands/level)
 const { processarGanhoExp, handleLevelCommands } = require('./commands/level');
 
@@ -99,6 +104,26 @@ const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
 const { handleComboCommands } = require('./commands/combo');
 
+// ORDEM DE ENCAMINHAMENTO DOS COMANDOS (a mesma de sempre: o primeiro que responder true encerra)
+const HANDLERS = [
+    handleLevelCommands,
+    handleQuizCommands,
+    handleInfoCommands,
+    handleInfohabCommands,
+    handleEfeitosCommands,
+    handleDesafiosCommands,
+    handleAtividadesCommands,
+    handleViagemCommands,
+    handleMapaCommands,
+    handleLocalizacaoCommands,
+    handleCombatesCommands,
+    handleVincularCommands,
+    handleResetCommand,
+    handleInventarioCommands,
+    handleAtividadesInfoCommands,
+    handleComboCommands
+].filter((fn) => typeof fn === 'function');
+
 // PROTEÇÃO CONTRA QUEDAS POR ERROS NÃO TRATADOS (evita o processo morrer e derrubar a conexão)
 process.on('unhandledRejection', (reason) => {
     if (reason?.message === 'bad-request') {
@@ -153,6 +178,11 @@ process.on('SIGTERM', () => {
     setTimeout(() => process.exit(0), 500);
 });
 
+function proximoDelayBackoff() {
+    tentativasReconexao++;
+    return Math.min(5000 * Math.pow(2, Math.min(tentativasReconexao - 1, 4)), 60000); // 5s, 10s, 20s, 40s, 60s...
+}
+
 function agendarReconexao(ms) {
     if (reconnectTimer) return; // já existe uma reconexão agendada
     reconnectTimer = setTimeout(() => {
@@ -162,11 +192,6 @@ function agendarReconexao(ms) {
             agendarReconexao(proximoDelayBackoff());
         });
     }, ms);
-}
-
-function proximoDelayBackoff() {
-    tentativasReconexao++;
-    return Math.min(5000 * Math.pow(2, Math.min(tentativasReconexao - 1, 4)), 60000); // 5s, 10s, 20s, 40s, 60s...
 }
 
 // PERSISTÊNCIA DE SESSÃO BAILEYS NO FIREBASE RTDB (/baileys_auth)
@@ -267,22 +292,43 @@ function convertAppStateSyncKey(val) {
     return val;
 }
 
-// Cache em memória das chaves (evita centenas de requisições ao Firebase e acelera a troca de mensagens)
+// CACHE EM MEMÓRIA DAS CHAVES (evita centenas de requisições ao Firebase e acelera a troca de mensagens)
+const CACHE_MAX_CHAVES = 5000;
+const AUSENTE_TTL_MS = 20 * 1000;
 const keysCache = new Map();
+const chavesAusentes = new Map(); // cache negativo curto: evita consultar o Firebase toda hora por chaves que não existem
+
+function guardarNoCache(subPath, value) {
+    keysCache.delete(subPath); // reinsere no fim (mais recente)
+    keysCache.set(subPath, value);
+    chavesAusentes.delete(subPath);
+    if (keysCache.size > CACHE_MAX_CHAVES) {
+        const maisAntiga = keysCache.keys().next().value;
+        keysCache.delete(maisAntiga);
+    }
+}
+
 function limparCacheKeys() {
     keysCache.clear();
+    chavesAusentes.clear();
 }
 
 async function lerChaveComCache(subPath) {
     if (keysCache.has(subPath)) return keysCache.get(subPath);
+    const ate = chavesAusentes.get(subPath);
+    if (ate && ate > Date.now()) return null;
     const value = await fbGetSerialized(subPath);
-    if (value !== null && value !== undefined) keysCache.set(subPath, value);
+    if (value !== null && value !== undefined) {
+        guardarNoCache(subPath, value);
+    } else {
+        chavesAusentes.set(subPath, Date.now() + AUSENTE_TTL_MS);
+    }
     return value;
 }
 
 // MAPEAMENTO LID <-> NÚMERO
-// Ajuda a recuperar a chave de grupo de quem saiu e voltou: o WhatsApp pode entregar a chave
-// com o número e depois as mensagens com o @lid (ou o contrário), e o Baileys não acha a chave.
+// O WhatsApp pode entregar a chave de grupo de um participante com o número e as mensagens com o @lid
+// (ou o contrário), e o Baileys passa a procurar a chave com o nome errado.
 const lidParaPn = new Map();
 const pnParaLid = new Map();
 
@@ -316,14 +362,28 @@ function idsAlternativosSenderKey(id) {
     return [...candidatos];
 }
 
+// Junta os "estados" de duas chaves de grupo (por exemplo a antiga e a nova de quem saiu e voltou).
+// Em caso de mesmo senderKeyId, vale a chave principal. Se algo não bater, devolve a principal intacta.
+function mesclarSenderKeys(principal, alternativo) {
+    try {
+        if (!Buffer.isBuffer(principal) || !Buffer.isBuffer(alternativo)) return principal;
+        const a = JSON.parse(principal.toString('utf-8'));
+        const b = JSON.parse(alternativo.toString('utf-8'));
+        if (!Array.isArray(a) || !Array.isArray(b)) return principal;
+        const ids = new Set(a.map((s) => s?.senderKeyId));
+        const novos = b.filter((s) => s && s.senderKeyId !== undefined && !ids.has(s.senderKeyId));
+        if (!novos.length) return principal;
+        return Buffer.from(JSON.stringify([...a, ...novos].slice(-5)));
+    } catch (_) {
+        return principal;
+    }
+}
+
 async function clearFirebaseAuthSession() {
     limparCacheKeys();
     await fbDeletePath('creds');
     await fbDeletePath('keys');
 }
-
-// Fila para salvar creds sem gravações simultâneas se atropelando
-let credsSaveChain = Promise.resolve();
 
 async function useFirebaseAuthState() {
     // Só cria credenciais novas se o Firebase CONFIRMAR que não existem.
@@ -352,23 +412,33 @@ async function useFirebaseAuthState() {
             const safeType = sanitizeRtdbKey(type);
             const data = {};
             await Promise.all((ids || []).map(async (id) => {
-                const safeId = sanitizeRtdbKey(id);
-                const subPath = `keys/${safeType}/${safeId}`;
+                const subPath = `keys/${safeType}/${sanitizeRtdbKey(id)}`;
                 try {
                     let value = await lerChaveComCache(subPath);
 
-                    if ((value === null || value === undefined) && type === 'sender-key') {
+                    if (type === 'sender-key') {
+                        // Procura a mesma pessoa com o outro nome (número/@lid) e junta as chaves,
+                        // para não perder a chave nova de quem saiu e voltou do grupo.
+                        const original = value;
                         for (const altId of idsAlternativosSenderKey(id)) {
                             const altValue = await lerChaveComCache(`keys/${safeType}/${sanitizeRtdbKey(altId)}`);
-                            if (altValue !== null && altValue !== undefined) {
+                            if (altValue === null || altValue === undefined) continue;
+                            if (value === null || value === undefined) {
                                 value = altValue;
-                                keysCache.set(subPath, altValue);
-                                fbPutSerialized(subPath, altValue);
-                                console.log(`[SenderKey] chave reaproveitada: ${id} <- ${altId}`);
-                                break;
+                                if (DEBUG_SENDERKEY) console.log(`[SenderKey] chave reaproveitada: ${id} <- ${altId}`);
+                            } else {
+                                const mesclada = mesclarSenderKeys(value, altValue);
+                                if (mesclada !== value) {
+                                    value = mesclada;
+                                    if (DEBUG_SENDERKEY) console.log(`[SenderKey] chaves mescladas: ${id} + ${altId}`);
+                                }
                             }
                         }
-                        if (value === null || value === undefined) {
+                        if (value !== original && value !== null && value !== undefined) {
+                            guardarNoCache(subPath, value);
+                            fbPutSerialized(subPath, value);
+                        }
+                        if ((value === null || value === undefined) && DEBUG_SENDERKEY) {
                             console.log(`[SenderKey] não encontrada: ${id}`);
                         }
                     }
@@ -394,14 +464,14 @@ async function useFirebaseAuthState() {
                 if (!categoryMap || typeof categoryMap !== 'object') continue;
                 const safeCategory = sanitizeRtdbKey(category);
                 for (const [id, value] of Object.entries(categoryMap)) {
-                    const safeId = sanitizeRtdbKey(id);
-                    const subPath = `keys/${safeCategory}/${safeId}`;
+                    const subPath = `keys/${safeCategory}/${sanitizeRtdbKey(id)}`;
                     if (value === null || value === undefined) {
                         keysCache.delete(subPath);
+                        chavesAusentes.delete(subPath);
                         tarefas.push(fbDeletePath(subPath));
                     } else {
-                        keysCache.set(subPath, value);
-                        if (category === 'sender-key') console.log(`[SenderKey] salva: ${id}`);
+                        guardarNoCache(subPath, value);
+                        if (DEBUG_SENDERKEY && category === 'sender-key') console.log(`[SenderKey] salva: ${id}`);
                         tarefas.push(fbPutSerialized(subPath, value));
                     }
                 }
@@ -414,15 +484,90 @@ async function useFirebaseAuthState() {
         }
     };
 
+    // Salva as credenciais sem gravações simultâneas: se chegar outra atualização durante o salvamento,
+    // grava de novo no final (o objeto creds já tem sempre o estado mais recente).
+    let credsSalvando = false;
+    let credsPendente = false;
     const saveCreds = async () => {
-        credsSaveChain = credsSaveChain.then(() => fbPutSerialized('creds', creds)).catch(() => {});
-        return credsSaveChain;
+        if (credsSalvando) {
+            credsPendente = true;
+            return;
+        }
+        credsSalvando = true;
+        try {
+            do {
+                credsPendente = false;
+                await fbPutSerialized('creds', creds);
+            } while (credsPendente);
+        } finally {
+            credsSalvando = false;
+        }
     };
 
     return {
         state: { creds, keys },
         saveCreds
     };
+}
+
+// PROCESSAMENTO DE MENSAGENS
+const mensagensVistas = new Map(); // evita executar o mesmo comando duas vezes (reentregas do WhatsApp)
+
+function jaProcessada(id) {
+    if (!id) return false;
+    if (mensagensVistas.has(id)) return true;
+    const agora = Date.now();
+    mensagensVistas.set(id, agora);
+    if (mensagensVistas.size > 2000) {
+        for (const [k, t] of mensagensVistas) {
+            if (agora - t > 10 * 60 * 1000) mensagensVistas.delete(k);
+            else break;
+        }
+    }
+    return false;
+}
+
+function timestampMs(m) {
+    const t = m.messageTimestamp;
+    if (t === null || t === undefined) return 0;
+    const n = typeof t === 'object'
+        ? (typeof t.toNumber === 'function' ? t.toNumber() : Number(t.low))
+        : Number(t);
+    return n ? n * 1000 : 0;
+}
+
+async function processarMensagem(sock, m) {
+    if (!m || !m.key || m.key.fromMe || !m.message) return;
+
+    // Em grupos o WhatsApp pode enviar o participante como @lid; usa o número real quando disponível
+    if (m.key.participant && String(m.key.participant).endsWith('@lid')) {
+        const pn = m.key.participantPn || m.key.participantAlt;
+        if (pn) m.key.participant = pn;
+    }
+
+    const rawText = m.message.conversation ||
+                    m.message.extendedTextMessage?.text ||
+                    m.message.imageMessage?.caption ||
+                    m.message.videoMessage?.caption || '';
+
+    const text = rawText.trim().toLowerCase();
+    const from = m.key.remoteJid;
+
+    if (!text) return;
+
+    // ignora mensagens antigas reentregues e mensagens já processadas
+    const ts = timestampMs(m);
+    if (ts && Date.now() - ts > IDADE_MAX_MSG_MS) return;
+    if (jaProcessada(`${from}:${m.key.id}`)) return;
+
+    if (DEBUG_GRUPOS && String(from).endsWith('@g.us')) {
+        console.log(`[Msg grupo] ${from} | participante: ${m.key.participant} | texto: ${text.slice(0, 40)}`);
+    }
+
+    // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
+    for (const handler of HANDLERS) {
+        if (await handler(sock, m, text, from)) return;
+    }
 }
 
 // INICIALIZAÇÃO DO BOT WHATSAPP
@@ -437,7 +582,13 @@ async function connectToWhatsApp() {
     }
 
     const { state, saveCreds } = await useFirebaseAuthState();
-    const { version } = await fetchLatestBaileysVersion();
+
+    let version;
+    try {
+        ({ version } = await fetchLatestBaileysVersion());
+    } catch (err) {
+        console.error('[Conexão] Não foi possível buscar a versão do WhatsApp, usando a padrão do Baileys:', err?.message || err);
+    }
 
     let logger;
     try {
@@ -447,7 +598,7 @@ async function connectToWhatsApp() {
     }
 
     const sock = makeWASocket({
-        version,
+        ...(version ? { version } : {}),
         auth: state,
         printQRInTerminal: false,
         browser: ['Ubuntu', 'Chrome', '22.04.4'],
@@ -562,58 +713,23 @@ async function connectToWhatsApp() {
 
     sock.ev.on('messages.upsert', async (chatUpdate) => {
         try {
-            if (!chatUpdate.messages || !chatUpdate.messages[0]) return;
+            const mensagens = chatUpdate.messages || [];
 
             // aprende LID <-> número (inclusive de mensagens que falharam ao descriptografar)
-            for (const msg of chatUpdate.messages) {
+            for (const msg of mensagens) {
                 const k = msg?.key;
                 if (k?.participant && k.participantPn && String(k.participant).endsWith('@lid')) {
                     aprenderMapeamentoLid(k.participant, k.participantPn);
                 }
             }
 
-            const m = chatUpdate.messages[0];
-            if (m.key.fromMe || !m.message) return;
-
-            // Em grupos o WhatsApp pode enviar o participante como @lid; usa o número real quando disponível
-            if (m.key.participant && String(m.key.participant).endsWith('@lid')) {
-                const pn = m.key.participantPn || m.key.participantAlt;
-                if (pn) m.key.participant = pn;
+            for (const m of mensagens) {
+                try {
+                    await processarMensagem(sock, m);
+                } catch (err) {
+                    console.error('❌ Erro no processamento:', err);
+                }
             }
-
-            const rawText = m.message.conversation ||
-                            m.message.extendedTextMessage?.text ||
-                            m.message.imageMessage?.caption ||
-                            m.message.videoMessage?.caption || '';
-
-            const text = rawText.trim().toLowerCase();
-            const from = m.key.remoteJid;
-
-            if (!text) return;
-
-            // LOG DE DIAGNÓSTICO (pode remover depois que os grupos estiverem ok)
-            if (String(from).endsWith('@g.us')) {
-                console.log(`[Msg grupo] ${from} | participante: ${m.key.participant} | texto: ${text.slice(0, 40)}`);
-            }
-
-            // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
-            if (handleLevelCommands && await handleLevelCommands(sock, m, text, from)) return;
-            if (await handleQuizCommands(sock, m, text, from)) return;
-            if (await handleInfoCommands(sock, m, text, from)) return;
-            if (await handleInfohabCommands(sock, m, text, from)) return;
-            if (await handleEfeitosCommands(sock, m, text, from)) return;
-            if (await handleDesafiosCommands(sock, m, text, from)) return;
-            if (await handleAtividadesCommands(sock, m, text, from)) return;
-            if (await handleViagemCommands(sock, m, text, from)) return;
-            if (await handleMapaCommands(sock, m, text, from)) return;
-            if (await handleLocalizacaoCommands(sock, m, text, from)) return;
-            if (await handleCombatesCommands(sock, m, text, from)) return;
-            if (await handleVincularCommands(sock, m, text, from)) return;
-            if (await handleResetCommand(sock, m, text, from)) return;
-            if (await handleInventarioCommands(sock, m, text, from)) return;
-            if (await handleAtividadesInfoCommands(sock, m, text, from)) return;
-            if (await handleComboCommands(sock, m, text, from)) return;
-
         } catch (err) {
             console.error('❌ Erro no processamento:', err);
         }

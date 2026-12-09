@@ -533,8 +533,7 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         if (bat.tipo === 'AMISTOSO') {
             const msgWinAmistoso = `🤝 *VITÓRIA NO COMBATE AMISTOSO!* 🤝\n\n` +
-                                   `O jogador *${nomeVencedor}* venceu o amistoso após ${bat.turnoAtual || 1} rodada${(bat.turnoAtual || 1) > 1 ? 's' : ''}!\n\n` +
-                                   `_Combate amistoso não concede recompensas nem altera o ranking._`;
+                                   `O jogador *${nomeVencedor}* venceu o amistoso após ${bat.turnoAtual || 1} rodada${(bat.turnoAtual || 1) > 1 ? 's' : ''}!\n\n`;
 
             await sock.sendMessage(from, { text: msgWinAmistoso });
 

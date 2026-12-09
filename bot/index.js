@@ -101,7 +101,11 @@ const { handleComboCommands } = require('./commands/combo');
 
 // PROTEÇÃO CONTRA QUEDAS POR ERROS NÃO TRATADOS (evita o processo morrer e derrubar a conexão)
 process.on('unhandledRejection', (reason) => {
-    console.error('[Processo] unhandledRejection:', reason?.message || reason, reason?.output?.payload ? JSON.stringify(reason.output.payload) : '', reason?.data ? JSON.stringify(reason.data).slice(0, 300) : '');
+    if (reason?.message === 'bad-request') {
+        console.error('[Processo] bad-request do WhatsApp (consulta interna recusada, ignorado)');
+        return;
+    }
+    console.error('[Processo] unhandledRejection:', reason?.message || reason);
 });
 process.on('uncaughtException', (err) => {
     console.error('[Processo] uncaughtException:', err?.message || err);
@@ -254,6 +258,45 @@ function limparCacheKeys() {
     keysCache.clear();
 }
 
+async function lerChaveComCache(subPath) {
+    if (keysCache.has(subPath)) return keysCache.get(subPath);
+    const value = await fbGetSerialized(subPath);
+    if (value !== null && value !== undefined) keysCache.set(subPath, value);
+    return value;
+}
+
+// MAPEAMENTO LID <-> NÚMERO
+// Ajuda a recuperar a chave de grupo de quem saiu e voltou: o WhatsApp pode entregar a chave
+// com o número e depois as mensagens com o @lid (ou o contrário), e o Baileys não acha a chave.
+const lidParaPn = new Map();
+const pnParaLid = new Map();
+
+function baseUser(jid) {
+    return String(jid || '').split('@')[0].split(':')[0].replace(/_\d+$/, '');
+}
+
+function aprenderMapeamentoLid(lidJid, pnJid) {
+    const lid = baseUser(lidJid);
+    const pn = baseUser(pnJid);
+    if (!lid || !pn || lid === pn) return;
+    lidParaPn.set(lid, pn);
+    pnParaLid.set(pn, lid);
+}
+
+// id de sender-key: "grupo::usuario::dispositivo" (usuário LID termina com _1)
+function idAlternativoSenderKey(id) {
+    const partes = String(id).split('::');
+    if (partes.length !== 3) return null;
+    const [grupo, usuario, dispositivo] = partes;
+    const base = usuario.replace(/_\d+$/, '');
+    if (/_\d+$/.test(usuario)) {
+        const pn = lidParaPn.get(base);
+        return pn ? `${grupo}::${pn}::${dispositivo}` : null;
+    }
+    const lid = pnParaLid.get(base);
+    return lid ? `${grupo}::${lid}_1::${dispositivo}` : null;
+}
+
 async function clearFirebaseAuthSession() {
     limparCacheKeys();
     await fbDeletePath('creds');
@@ -293,13 +336,24 @@ async function useFirebaseAuthState() {
                 const safeId = sanitizeRtdbKey(id);
                 const subPath = `keys/${safeType}/${safeId}`;
                 try {
-                    let value;
-                    if (keysCache.has(subPath)) {
-                        value = keysCache.get(subPath);
-                    } else {
-                        value = await fbGetSerialized(subPath);
-                        if (value !== null && value !== undefined) keysCache.set(subPath, value);
+                    let value = await lerChaveComCache(subPath);
+
+                    if ((value === null || value === undefined) && type === 'sender-key') {
+                        const altId = idAlternativoSenderKey(id);
+                        if (altId) {
+                            const altValue = await lerChaveComCache(`keys/${safeType}/${sanitizeRtdbKey(altId)}`);
+                            if (altValue !== null && altValue !== undefined) {
+                                value = altValue;
+                                keysCache.set(subPath, altValue);
+                                fbPutSerialized(subPath, altValue);
+                                console.log(`[SenderKey] chave reaproveitada: ${id} <- ${altId}`);
+                            }
+                        }
+                        if (value === null || value === undefined) {
+                            console.log(`[SenderKey] não encontrada: ${id}`);
+                        }
                     }
+
                     if (value !== null && value !== undefined) {
                         if (type === 'session') {
                             value = normalizeSessionValue(value);
@@ -328,6 +382,7 @@ async function useFirebaseAuthState() {
                         tarefas.push(fbDeletePath(subPath));
                     } else {
                         keysCache.set(subPath, value);
+                        if (category === 'sender-key') console.log(`[SenderKey] salva: ${id}`);
                         tarefas.push(fbPutSerialized(subPath, value));
                     }
                 }
@@ -391,6 +446,16 @@ async function connectToWhatsApp() {
     sockAtual = sock;
 
     sock.ev.on('creds.update', saveCreds);
+
+    // Mapeamento LID <-> número fornecido pelo próprio Baileys (só dispara em versões que têm o evento)
+    sock.ev.on('lid-mapping.update', (mapping) => {
+        try {
+            const lista = Array.isArray(mapping) ? mapping : [mapping];
+            for (const item of lista) {
+                if (item?.lid && item?.pn) aprenderMapeamentoLid(item.lid, item.pn);
+            }
+        } catch (_) {}
+    });
 
     sock.ev.on('connection.update', async (update) => {
         // ignora eventos de sockets antigos
@@ -474,6 +539,15 @@ async function connectToWhatsApp() {
     sock.ev.on('messages.upsert', async (chatUpdate) => {
         try {
             if (!chatUpdate.messages || !chatUpdate.messages[0]) return;
+
+            // aprende LID <-> número (inclusive de mensagens que falharam ao descriptografar)
+            for (const msg of chatUpdate.messages) {
+                const k = msg?.key;
+                if (k?.participant && k.participantPn && String(k.participant).endsWith('@lid')) {
+                    aprenderMapeamentoLid(k.participant, k.participantPn);
+                }
+            }
+
             const m = chatUpdate.messages[0];
             if (m.key.fromMe || !m.message) return;
 

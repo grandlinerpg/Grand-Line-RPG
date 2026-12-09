@@ -99,6 +99,14 @@ const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
 const { handleComboCommands } = require('./commands/combo');
 
+// PROTEÇÃO CONTRA QUEDAS POR ERROS NÃO TRATADOS (evita o processo morrer e derrubar a conexão)
+process.on('unhandledRejection', (reason) => {
+    console.error('[Processo] unhandledRejection:', reason?.message || reason);
+});
+process.on('uncaughtException', (err) => {
+    console.error('[Processo] uncaughtException:', err?.message || err);
+});
+
 // SERVIDOR WEB + AUTO-PING
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -110,7 +118,7 @@ app.listen(PORT, () => {
     if (RENDER_URL) {
         setInterval(async () => {
             try {
-                await axios.get(RENDER_URL);
+                await axios.get(RENDER_URL, { timeout: 15000 });
             } catch (err) {
                 console.error('[Auto-Ping] Erro:', err.message);
             }
@@ -122,8 +130,29 @@ app.listen(PORT, () => {
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let pairingRequested = false;
 let cronsAgendados = false;
+let sockAtual = null;          // socket ativo (usado pelos crons, que sobrevivem às reconexões)
+let reconnectTimer = null;     // garante apenas UMA reconexão agendada por vez
+let tentativasReconexao = 0;   // backoff exponencial
+
+function agendarReconexao(ms) {
+    if (reconnectTimer) return; // já existe uma reconexão agendada
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectToWhatsApp().catch((err) => {
+            console.error('[Conexão] Falha ao iniciar conexão:', err?.message || err);
+            agendarReconexao(proximoDelayBackoff());
+        });
+    }, ms);
+}
+
+function proximoDelayBackoff() {
+    tentativasReconexao++;
+    return Math.min(5000 * Math.pow(2, Math.min(tentativasReconexao - 1, 4)), 60000); // 5s, 10s, 20s, 40s, 60s...
+}
 
 // PERSISTÊNCIA DE SESSÃO BAILEYS NO FIREBASE RTDB (/baileys_auth)
+const fbHttp = axios.create({ timeout: 15000 });
+
 function sanitizeRtdbKey(key) {
     return String(key ?? '').replace(/[.#$[\]/%]/g, '_');
 }
@@ -134,16 +163,33 @@ function buildAuthUrl(subPath) {
     return `${base}/baileys_auth/${cleanSub}.json`;
 }
 
+// Repete a operação em caso de falha de rede/timeout/5xx
+async function comRetry(fn, tentativas = 4) {
+    let ultimoErro;
+    for (let i = 0; i < tentativas; i++) {
+        try {
+            return await fn();
+        } catch (err) {
+            ultimoErro = err;
+            const status = err?.response?.status;
+            if (status && status >= 400 && status < 500 && status !== 429 && status !== 408) throw err;
+            await delay(500 * Math.pow(2, i));
+        }
+    }
+    throw ultimoErro;
+}
+
+// Retorna null SOMENTE se o dado realmente não existe; erros de rede lançam exceção
 async function fbGetSerialized(subPath) {
     try {
-        const res = await axios.get(buildAuthUrl(subPath));
+        const res = await comRetry(() => fbHttp.get(buildAuthUrl(subPath)));
         const rawData = res.data?.data;
         if (typeof rawData !== 'string' || !rawData.length) return null;
         return JSON.parse(rawData, BufferJSON.reviver);
     } catch (err) {
         if (err?.response?.status === 404) return null;
         console.error(`[Firebase Auth GET] Erro em ${subPath}:`, err.message);
-        return null;
+        throw err;
     }
 }
 
@@ -154,7 +200,7 @@ async function fbPutSerialized(subPath, value) {
     try {
         const serialized = JSON.stringify(value, BufferJSON.replacer);
         if (typeof serialized !== 'string' || !serialized.length) return;
-        await axios.put(buildAuthUrl(subPath), { data: serialized });
+        await comRetry(() => fbHttp.put(buildAuthUrl(subPath), { data: serialized }));
     } catch (err) {
         if (err?.response?.status === 404) return;
         console.error(`[Firebase Auth PUT] Erro em ${subPath}:`, err.message);
@@ -163,7 +209,7 @@ async function fbPutSerialized(subPath, value) {
 
 async function fbDeletePath(subPath) {
     try {
-        await axios.delete(buildAuthUrl(subPath));
+        await comRetry(() => fbHttp.delete(buildAuthUrl(subPath)));
     } catch (err) {
         if (err?.response?.status === 404) return;
         console.error(`[Firebase Auth DELETE] Erro em ${subPath}:`, err.message);
@@ -202,13 +248,38 @@ function convertAppStateSyncKey(val) {
     return val;
 }
 
+// Cache em memória das chaves (evita centenas de requisições ao Firebase e acelera a troca de mensagens)
+const keysCache = new Map();
+function limparCacheKeys() {
+    keysCache.clear();
+}
+
 async function clearFirebaseAuthSession() {
+    limparCacheKeys();
     await fbDeletePath('creds');
     await fbDeletePath('keys');
 }
 
+// Fila para salvar creds sem gravações simultâneas se atropelando
+let credsSaveChain = Promise.resolve();
+
 async function useFirebaseAuthState() {
-    let creds = await fbGetSerialized('creds');
+    // Só cria credenciais novas se o Firebase CONFIRMAR que não existem.
+    // Se der erro de rede, tenta de novo (antes, um erro de rede apagava a sessão e gerava deslogue).
+    let creds = null;
+    let leituraOk = false;
+    for (let i = 0; i < 5 && !leituraOk; i++) {
+        try {
+            creds = await fbGetSerialized('creds');
+            leituraOk = true;
+        } catch (_) {
+            await delay(2000 * (i + 1));
+        }
+    }
+    if (!leituraOk) {
+        throw new Error('Não foi possível ler as credenciais do Firebase (rede indisponível).');
+    }
+
     if (!creds || !creds.noiseKey || !creds.signedIdentityKey) {
         creds = initAuthCreds();
         await fbPutSerialized('creds', creds);
@@ -218,22 +289,34 @@ async function useFirebaseAuthState() {
         get: async (type, ids) => {
             const safeType = sanitizeRtdbKey(type);
             const data = {};
-            for (const id of ids || []) {
+            await Promise.all((ids || []).map(async (id) => {
                 const safeId = sanitizeRtdbKey(id);
-                let value = await fbGetSerialized(`keys/${safeType}/${safeId}`);
-                if (value !== null && value !== undefined) {
-                    if (type === 'session') {
-                        value = normalizeSessionValue(value);
-                    } else if (type === 'app-state-sync-key') {
-                        value = convertAppStateSyncKey(value);
+                const subPath = `keys/${safeType}/${safeId}`;
+                try {
+                    let value;
+                    if (keysCache.has(subPath)) {
+                        value = keysCache.get(subPath);
+                    } else {
+                        value = await fbGetSerialized(subPath);
+                        if (value !== null && value !== undefined) keysCache.set(subPath, value);
                     }
-                    data[id] = value;
+                    if (value !== null && value !== undefined) {
+                        if (type === 'session') {
+                            value = normalizeSessionValue(value);
+                        } else if (type === 'app-state-sync-key') {
+                            value = convertAppStateSyncKey(value);
+                        }
+                        data[id] = value;
+                    }
+                } catch (_) {
+                    // erro já logado em fbGetSerialized; segue sem essa chave
                 }
-            }
+            }));
             return data;
         },
         set: async (data) => {
             if (!data || typeof data !== 'object') return;
+            const tarefas = [];
             for (const [category, categoryMap] of Object.entries(data)) {
                 if (!categoryMap || typeof categoryMap !== 'object') continue;
                 const safeCategory = sanitizeRtdbKey(category);
@@ -241,17 +324,25 @@ async function useFirebaseAuthState() {
                     const safeId = sanitizeRtdbKey(id);
                     const subPath = `keys/${safeCategory}/${safeId}`;
                     if (value === null || value === undefined) {
-                        await fbDeletePath(subPath);
+                        keysCache.delete(subPath);
+                        tarefas.push(fbDeletePath(subPath));
                     } else {
-                        await fbPutSerialized(subPath, value);
+                        keysCache.set(subPath, value);
+                        tarefas.push(fbPutSerialized(subPath, value));
                     }
                 }
+            }
+            // grava em lotes para não sobrecarregar o Firebase
+            const LOTE = 10;
+            for (let i = 0; i < tarefas.length; i += LOTE) {
+                await Promise.all(tarefas.slice(i, i + LOTE));
             }
         }
     };
 
     const saveCreds = async () => {
-        await fbPutSerialized('creds', creds);
+        credsSaveChain = credsSaveChain.then(() => fbPutSerialized('creds', creds)).catch(() => {});
+        return credsSaveChain;
     };
 
     return {
@@ -262,19 +353,49 @@ async function useFirebaseAuthState() {
 
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp() {
+    // Encerra o socket anterior (se existir) para não ficarem duas conexões brigando entre si
+    if (sockAtual) {
+        try {
+            sockAtual.ev.removeAllListeners();
+            sockAtual.end(undefined);
+        } catch (_) {}
+        sockAtual = null;
+    }
+
     const { state, saveCreds } = await useFirebaseAuthState();
     const { version } = await fetchLatestBaileysVersion();
+
+    let logger;
+    try {
+        logger = require('pino')({ level: 'silent' });
+    } catch (_) {
+        logger = undefined;
+    }
 
     const sock = makeWASocket({
         version,
         auth: state,
         printQRInTerminal: false,
-        browser: ['Ubuntu', 'Chrome', '22.04.4']
+        browser: ['Ubuntu', 'Chrome', '22.04.4'],
+        ...(logger ? { logger } : {}),
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
+        connectTimeoutMs: 60000,
+        defaultQueryTimeoutMs: 60000,
+        keepAliveIntervalMs: 25000,
+        retryRequestDelayMs: 500,
+        emitOwnEvents: false,
+        getMessage: async () => undefined
     });
+
+    sockAtual = sock;
 
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async (update) => {
+        // ignora eventos de sockets antigos
+        if (sock !== sockAtual) return;
+
         const { connection, lastDisconnect, qr } = update;
 
         if ((qr || connection === 'connecting') && !sock.authState.creds.registered && !pairingRequested) {
@@ -299,30 +420,40 @@ async function connectToWhatsApp() {
                                errMsg.includes('conflict') ||
                                errMsg.includes('replaced');
 
+            // descarta o socket que caiu
+            try { sock.ev.removeAllListeners(); } catch (_) {}
+            if (sockAtual === sock) sockAtual = null;
+
             if (statusCode === DisconnectReason.loggedOut) {
                 console.log('[Conexão] Sessão desconectada (loggedOut). Limpando credenciais no Firebase...');
                 await clearFirebaseAuthSession();
                 pairingRequested = false;
-                await delay(3000);
-                connectToWhatsApp();
+                tentativasReconexao = 0;
+                agendarReconexao(3000);
+            } else if (statusCode === DisconnectReason.restartRequired) {
+                console.log('[Conexão] Reinício solicitado pelo WhatsApp. Reconectando...');
+                agendarReconexao(1000);
             } else if (isConflict) {
                 console.log('[Conexão] Conflito de sessão detectado. Aguardando 25 segundos para reconectar...');
-                await delay(25000);
-                connectToWhatsApp();
+                agendarReconexao(25000);
             } else {
-                await delay(10000);
-                connectToWhatsApp();
+                const espera = proximoDelayBackoff();
+                console.log(`[Conexão] Conexão fechada (código ${statusCode ?? 'desconhecido'}). Reconectando em ${Math.round(espera / 1000)}s...`);
+                agendarReconexao(espera);
             }
         } else if (connection === 'open') {
             pairingRequested = false;
+            tentativasReconexao = 0;
             console.log('✅ [WhatsApp] Bot conectado!');
 
             if (!cronsAgendados) {
                 cronsAgendados = true;
 
+                // Os crons usam sockAtual para sempre pegarem a conexão vigente após reconexões
                 cron.schedule('0 21 * * *', () => {
                     console.log('⏰ [CRON] Iniciando Quiz Automático das 21:00 (Horário de Brasília)...');
-                    dispararQuizNoGrupo(GRUPO_QUIZ_JID, sock);
+                    if (!sockAtual) return console.log('[CRON] Sem conexão ativa, quiz ignorado.');
+                    dispararQuizNoGrupo(GRUPO_QUIZ_JID, sockAtual);
                 }, {
                     scheduled: true,
                     timezone: "America/Sao_Paulo"
@@ -330,7 +461,8 @@ async function connectToWhatsApp() {
 
                 cron.schedule('0 2 * * 0', () => {
                     console.log('⏰ [CRON] Executando reset semanal das atividades (Segunda-feira 02:00)...');
-                    executarResetAtividades(sock);
+                    if (!sockAtual) return console.log('[CRON] Sem conexão ativa, reset ignorado.');
+                    executarResetAtividades(sockAtual);
                 }, {
                     scheduled: true,
                     timezone: "America/Sao_Paulo"
@@ -379,4 +511,7 @@ async function connectToWhatsApp() {
     });
 }
 
-connectToWhatsApp();
+connectToWhatsApp().catch((err) => {
+    console.error('[Conexão] Falha na inicialização:', err?.message || err);
+    agendarReconexao(proximoDelayBackoff());
+});

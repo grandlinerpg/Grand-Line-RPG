@@ -101,7 +101,7 @@ const { handleComboCommands } = require('./commands/combo');
 
 // PROTEÇÃO CONTRA QUEDAS POR ERROS NÃO TRATADOS (evita o processo morrer e derrubar a conexão)
 process.on('unhandledRejection', (reason) => {
-    console.error('[Processo] unhandledRejection:', reason?.message || reason);
+    console.error('[Processo] unhandledRejection:', reason?.message || reason, reason?.output?.payload ? JSON.stringify(reason.output.payload) : '', reason?.data ? JSON.stringify(reason.data).slice(0, 300) : '');
 });
 process.on('uncaughtException', (err) => {
     console.error('[Processo] uncaughtException:', err?.message || err);
@@ -367,7 +367,7 @@ async function connectToWhatsApp() {
 
     let logger;
     try {
-        logger = require('pino')({ level: 'silent' });
+        logger = require('pino')({ level: 'warn' });
     } catch (_) {
         logger = undefined;
     }
@@ -477,6 +477,12 @@ async function connectToWhatsApp() {
             const m = chatUpdate.messages[0];
             if (m.key.fromMe || !m.message) return;
 
+            // Em grupos o WhatsApp pode enviar o participante como @lid; usa o número real quando disponível
+            if (m.key.participant && String(m.key.participant).endsWith('@lid')) {
+                const pn = m.key.participantPn || m.key.participantAlt;
+                if (pn) m.key.participant = pn;
+            }
+
             const rawText = m.message.conversation ||
                             m.message.extendedTextMessage?.text ||
                             m.message.imageMessage?.caption ||
@@ -486,6 +492,11 @@ async function connectToWhatsApp() {
             const from = m.key.remoteJid;
 
             if (!text) return;
+
+            // LOG DE DIAGNÓSTICO (pode remover depois que os grupos estiverem ok)
+            if (String(from).endsWith('@g.us')) {
+                console.log(`[Msg grupo] ${from} | participante: ${m.key.participant} | texto: ${text.slice(0, 40)}`);
+            }
 
             // ENCAMINHAMENTO PARA MÓDULOS DE COMANDOS
             if (handleLevelCommands && await handleLevelCommands(sock, m, text, from)) return;

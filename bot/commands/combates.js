@@ -13,6 +13,8 @@ const CLOUDINARY_BASE = 'https://res.cloudinary.com/djh45admn/image/upload/v1778
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 const IMAGEM_PADRAO = 'https://res.cloudinary.com/djh45admn/image/upload/v1778336777/Picsart_26-05-07_12-17-03-057_nkedrn.png';
 
+const ORDEM_ATRIBUTOS_PASSIVA = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
+
 const batalhas = {};
 
 function limparId(id) {
@@ -113,9 +115,9 @@ function entradasObjeto(obj) {
 function normalizarChaveAtributo(chave) {
     const k = normalizarTexto(chave);
     if (['for', 'str', 'forca'].includes(k)) return 'str';
-    if (['agi', 'agilidade'].includes(k)) return 'agi';
-    if (['dex', 'destreza'].includes(k)) return 'dex';
     if (['res', 'resistencia'].includes(k)) return 'res';
+    if (['dex', 'destreza'].includes(k)) return 'dex';
+    if (['agi', 'agilidade'].includes(k)) return 'agi';
     if (['stm', 'sta', 'stamina'].includes(k)) return 'sta';
     if (['hp', 'vida'].includes(k)) return 'hp';
     return null;
@@ -124,9 +126,9 @@ function normalizarChaveAtributo(chave) {
 function obterRotuloAtributo(chaveNormalizada) {
     const mapa = {
         str: 'For',
-        agi: 'Agi',
-        dex: 'Dex',
         res: 'Res',
+        dex: 'Dex',
+        agi: 'Agi',
         sta: 'Stm',
         hp: 'HP'
     };
@@ -194,12 +196,20 @@ function aplicarPassivasNoJogador(playerInfo, arenaPlayer, bancoHabilidades) {
         const attrsSkill = skill.atributos;
 
         if (attrsSkill && typeof attrsSkill === 'object') {
+            const modsPorChave = {};
             for (const [chaveRaw, valorRaw] of Object.entries(attrsSkill)) {
                 const chaveNorm = normalizarChaveAtributo(chaveRaw);
                 if (!chaveNorm) continue;
 
                 const mod = Number(valorRaw);
                 if (!Number.isFinite(mod) || mod === 0) continue;
+
+                modsPorChave[chaveNorm] = (modsPorChave[chaveNorm] || 0) + mod;
+            }
+
+            for (const chaveNorm of ORDEM_ATRIBUTOS_PASSIVA) {
+                const mod = modsPorChave[chaveNorm];
+                if (!mod) continue;
 
                 const valorAntes = Number(arenaPlayer[chaveNorm]) || 0;
                 const valorDepois = valorAntes + mod;

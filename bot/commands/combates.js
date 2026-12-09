@@ -135,6 +135,19 @@ function obterRotuloAtributo(chaveNormalizada) {
     return mapa[chaveNormalizada] || chaveNormalizada;
 }
 
+function registrarGastoStmTurno(arenaPlayer, nomeSkill, custoStm) {
+    if (!arenaPlayer) return;
+    if (!Array.isArray(arenaPlayer.gastosStmTurno)) {
+        arenaPlayer.gastosStmTurno = [];
+    }
+    const valorAbs = Math.abs(Number(custoStm) || 0);
+    if (!valorAbs) return;
+    arenaPlayer.gastosStmTurno.push({
+        skill: String(nomeSkill || 'Habilidade').trim(),
+        custo: valorAbs
+    });
+}
+
 function listarSkillsPassivasJogador(playerInfo, bancoHabilidades) {
     const skillsObj = playerInfo?.skills || playerInfo?.player?.skills;
     if (!skillsObj || typeof skillsObj !== 'object' || !bancoHabilidades || typeof bancoHabilidades !== 'object') {
@@ -287,8 +300,8 @@ function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     const novaBatalha = {
         grupoJid,
         tipo,
-        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais },
-        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais },
+        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [] },
+        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [] },
         fase: 'apresentacao',
         jogadorVez: 1,
         turnoAtual: 1,
@@ -340,6 +353,8 @@ async function comecarCombateDeFato(grupoJid, sock) {
     bat.turnoAtual = 1;
     bat.p1.essencias = essenciasTurno1;
     bat.p2.essencias = essenciasTurno1;
+    bat.p1.gastosStmTurno = [];
+    bat.p2.gastosStmTurno = [];
 
     const cardsPassivasP1 = p1Info ? aplicarPassivasNoJogador(p1Info, bat.p1, bancoHabilidades) : [];
     const cardsPassivasP2 = p2Info ? aplicarPassivasNoJogador(p2Info, bat.p2, bancoHabilidades) : [];
@@ -485,10 +500,20 @@ async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) 
         const sta = arenaPlayer?.sta ?? stats.sta ?? stats.stm ?? 0;
         const hp = arenaPlayer?.hp ?? stats.hp ?? 0;
 
-        const caption = `*${charName}*\n\n` +
-                        `> For: ${str} | Res: ${res}\n` +
-                        `> Dex: ${dex} | Agi: ${agi}\n` +
-                        `> Stm: ${sta} | HP: ${hp}`;
+        let caption = `*${charName}*\n\n` +
+                      `> For: ${str} | Res: ${res}\n` +
+                      `> Dex: ${dex} | Agi: ${agi}\n` +
+                      `> Stm: ${sta} | HP: ${hp}`;
+
+        const gastosStm = Array.isArray(arenaPlayer?.gastosStmTurno) ? arenaPlayer.gastosStmTurno : [];
+        if (gastosStm.length > 0) {
+            const linhasGastos = gastosStm
+                .filter(item => item && item.skill && Number.isFinite(Number(item.custo)) && Number(item.custo) !== 0)
+                .map(item => `-${Math.abs(Number(item.custo))} Stm ${String(item.skill).trim()}`);
+            if (linhasGastos.length > 0) {
+                caption += `\n\n${linhasGastos.join('\n')}`;
+            }
+        }
 
         const imagemBuffer = await obterBufferImagemPersonagem(character);
 
@@ -512,7 +537,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         nome: desafio.desafianteNome || desafio.p1Nome,
         uid: desafio.desafianteUid || desafio.p1Uid,
         cooldowns: {},
-        essencias: essenciasIniciais
+        essencias: essenciasIniciais,
+        gastosStmTurno: []
     };
     const p2 = { 
         lid: desafio.desafiadoLid || desafio.p2Lid, 
@@ -520,7 +546,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         nome: desafio.desafiadoNome || desafio.p2Nome,
         uid: desafio.desafiadoUid || desafio.p2Uid,
         cooldowns: {},
-        essencias: essenciasIniciais
+        essencias: essenciasIniciais,
+        gastosStmTurno: []
     };
 
     const indexArena = GRUPOS_ARENA.indexOf(from) + 1;
@@ -659,6 +686,11 @@ async function handleCombatesCommands(sock, m, text, from) {
             }
         } catch (e) {
             console.error('Erro ao buscar dados do jogador que combou no !prox:', e.message);
+        }
+
+        if (jogadorQueCombouObj) {
+            jogadorQueCombouObj.gastosStmTurno = [];
+            await salvarArenaAtiva(from, bat);
         }
 
         // 2. Envia a mensagem do novo turno com as essências individuais atualizadas
@@ -886,5 +918,6 @@ module.exports = {
     limparTimersBatalha,
     limparId,
     buscarUidPlayer,
-    calcularEssencias
+    calcularEssencias,
+    registrarGastoStmTurno
 };

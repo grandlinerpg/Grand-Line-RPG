@@ -531,6 +531,18 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         const nomeVencedor = vencedorObj?.nome || 'Combatente Vencedor';
 
+        if (bat.tipo === 'AMISTOSO') {
+            const msgWinAmistoso = `🤝 *VITÓRIA NO COMBATE AMISTOSO!* 🤝\n\n` +
+                                   `O jogador *${nomeVencedor}* venceu o amistoso após ${bat.turnoAtual || 1} rodada${(bat.turnoAtual || 1) > 1 ? 's' : ''}!\n\n` +
+                                   `_Combate amistoso não concede recompensas nem altera o ranking._`;
+
+            await sock.sendMessage(from, { text: msgWinAmistoso });
+
+            limparTimersBatalha(bat);
+            await resetarArenaAguardando(from, bat);
+            return true;
+        }
+
         if (bat.tipo === 'ATIVIDADE' && bat.grupoOrigemAtividade) {
             try {
                 const { registrarResultadoLutaAtividade } = require('./atividades_lutas');

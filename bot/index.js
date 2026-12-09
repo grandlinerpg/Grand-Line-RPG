@@ -137,6 +137,21 @@ let cronsAgendados = false;
 let sockAtual = null;          // socket ativo (usado pelos crons, que sobrevivem às reconexões)
 let reconnectTimer = null;     // garante apenas UMA reconexão agendada por vez
 let tentativasReconexao = 0;   // backoff exponencial
+let conflitosSeguidos = 0;     // conflitos de sessão (duas instâncias conectadas ao mesmo tempo)
+let ultimoConflito = 0;
+
+// Quando a Render troca a instância (deploy), a antiga recebe SIGTERM: encerra a conexão e sai,
+// em vez de reconectar e derrubar a instância nova.
+process.on('SIGTERM', () => {
+    console.log('[Processo] SIGTERM recebido. Encerrando esta instância...');
+    try {
+        if (sockAtual) {
+            sockAtual.ev.removeAllListeners();
+            sockAtual.end(undefined);
+        }
+    } catch (_) {}
+    setTimeout(() => process.exit(0), 500);
+});
 
 function agendarReconexao(ms) {
     if (reconnectTimer) return; // já existe uma reconexão agendada
@@ -283,18 +298,22 @@ function aprenderMapeamentoLid(lidJid, pnJid) {
     pnParaLid.set(pn, lid);
 }
 
-// id de sender-key: "grupo::usuario::dispositivo" (usuário LID termina com _1)
-function idAlternativoSenderKey(id) {
+// id de sender-key: "grupo::usuario::dispositivo" (o usuário LID pode ou não ter o sufixo _1, conforme a versão)
+function idsAlternativosSenderKey(id) {
     const partes = String(id).split('::');
-    if (partes.length !== 3) return null;
+    if (partes.length !== 3) return [];
     const [grupo, usuario, dispositivo] = partes;
     const base = usuario.replace(/_\d+$/, '');
-    if (/_\d+$/.test(usuario)) {
-        const pn = lidParaPn.get(base);
-        return pn ? `${grupo}::${pn}::${dispositivo}` : null;
-    }
+    const candidatos = new Set();
+    const pn = lidParaPn.get(base);
+    if (pn) candidatos.add(`${grupo}::${pn}::${dispositivo}`);
     const lid = pnParaLid.get(base);
-    return lid ? `${grupo}::${lid}_1::${dispositivo}` : null;
+    if (lid) {
+        candidatos.add(`${grupo}::${lid}::${dispositivo}`);
+        candidatos.add(`${grupo}::${lid}_1::${dispositivo}`);
+    }
+    candidatos.delete(String(id));
+    return [...candidatos];
 }
 
 async function clearFirebaseAuthSession() {
@@ -339,14 +358,14 @@ async function useFirebaseAuthState() {
                     let value = await lerChaveComCache(subPath);
 
                     if ((value === null || value === undefined) && type === 'sender-key') {
-                        const altId = idAlternativoSenderKey(id);
-                        if (altId) {
+                        for (const altId of idsAlternativosSenderKey(id)) {
                             const altValue = await lerChaveComCache(`keys/${safeType}/${sanitizeRtdbKey(altId)}`);
                             if (altValue !== null && altValue !== undefined) {
                                 value = altValue;
                                 keysCache.set(subPath, altValue);
                                 fbPutSerialized(subPath, altValue);
                                 console.log(`[SenderKey] chave reaproveitada: ${id} <- ${altId}`);
+                                break;
                             }
                         }
                         if (value === null || value === undefined) {
@@ -499,8 +518,13 @@ async function connectToWhatsApp() {
                 console.log('[Conexão] Reinício solicitado pelo WhatsApp. Reconectando...');
                 agendarReconexao(1000);
             } else if (isConflict) {
-                console.log('[Conexão] Conflito de sessão detectado. Aguardando 25 segundos para reconectar...');
-                agendarReconexao(25000);
+                const agora = Date.now();
+                if (agora - ultimoConflito > 5 * 60 * 1000) conflitosSeguidos = 0;
+                ultimoConflito = agora;
+                conflitosSeguidos++;
+                const esperaConflito = Math.min(25000 * Math.pow(2, conflitosSeguidos - 1), 120000);
+                console.log(`[Conexão] Conflito de sessão detectado (outra instância conectada). Aguardando ${Math.round(esperaConflito / 1000)} segundos para reconectar...`);
+                agendarReconexao(esperaConflito);
             } else {
                 const espera = proximoDelayBackoff();
                 console.log(`[Conexão] Conexão fechada (código ${statusCode ?? 'desconhecido'}). Reconectando em ${Math.round(espera / 1000)}s...`);

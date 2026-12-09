@@ -1,4 +1,4 @@
-const CACHE_NAME = "grand-line-rpg-v1.2.5";
+const CACHE_NAME = "grand-line-rpg-v1.2.6";
 
 const STATIC_FILES = [
   "/Grand-Line-RPG/",

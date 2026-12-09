@@ -199,6 +199,19 @@ function buscarJogadorPorSender(playersData, senderId) {
     return uid ? { uid, ...playersData[uid] } : null;
 }
 
+function registrarGastoStmNoTurno(jogadorArena, nomeSkill, gastoStm) {
+    if (!jogadorArena) return;
+    if (!Array.isArray(jogadorArena.gastosStmTurno)) {
+        jogadorArena.gastosStmTurno = jogadorArena.gastosStmTurno && typeof jogadorArena.gastosStmTurno === 'object'
+            ? Object.values(jogadorArena.gastosStmTurno)
+            : [];
+    }
+    jogadorArena.gastosStmTurno.push({
+        skill: String(nomeSkill || '').trim(),
+        gasto: Number(gastoStm) || 0
+    });
+}
+
 async function checarDerrotaPorStatus(sock, m, from, jogadorPerdedorObj) {
     const hp = Number(jogadorPerdedorObj.hp) ?? 100;
     const stm = Number(jogadorPerdedorObj.sta) ?? 100;
@@ -455,6 +468,7 @@ async function handleComboCommands(sock, m, text, from) {
             // Salva utilizando o NOME da skill na cooldown list
             jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
+            registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
 
             await salvarArenaAtiva(from, arenaAtiva);
 
@@ -545,6 +559,7 @@ async function handleComboCommands(sock, m, text, from) {
             // Salva utilizando o NOME da skill na cooldown list
             jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
+            registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
 
             await salvarArenaAtiva(from, arenaAtiva);
 
@@ -631,6 +646,7 @@ async function handleComboCommands(sock, m, text, from) {
             jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
             jogadorArena.cooldowns['Counter-Clash'] = 2;
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
+            registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
 
             await salvarArenaAtiva(from, arenaAtiva);
 

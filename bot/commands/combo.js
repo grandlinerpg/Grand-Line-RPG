@@ -388,6 +388,11 @@ async function handleComboCommands(sock, m, text, from) {
             }
 
             const listaEquip = garantirListaEquipamentos(jogadorArena);
+            if (!jogadorArena.equipamentosDesequipadosTurno || typeof jogadorArena.equipamentosDesequipadosTurno !== 'object') {
+                jogadorArena.equipamentosDesequipadosTurno = {};
+            }
+
+            const chaveEquip = String(skillId || normalizar(skill.nome)).replace(/[.#$\[\]\/]/g, '_');
             const idxEquipado = listaEquip.findIndex(
                 eq => eq && (eq.id === skillId || normalizar(eq.nome) === normalizar(skill.nome))
             );
@@ -404,6 +409,7 @@ async function handleComboCommands(sock, m, text, from) {
                 }
 
                 listaEquip.splice(idxEquipado, 1);
+                jogadorArena.equipamentosDesequipadosTurno[chaveEquip] = turnoAtual;
                 await salvarArenaAtiva(from, arenaAtiva);
 
                 const legendaDesequip = `*${skillNomeFormatado}*\n\nDesequipado.`;
@@ -412,6 +418,13 @@ async function handleComboCommands(sock, m, text, from) {
                 } else {
                     await sock.sendMessage(from, { text: legendaDesequip }, { quoted: m });
                 }
+                return true;
+            }
+
+            if (Number(jogadorArena.equipamentosDesequipadosTurno[chaveEquip]) === turnoAtual) {
+                await sock.sendMessage(from, {
+                    text: `⚠️ Você não pode equipar *${skill.nome}* novamente no mesmo turno em que o desequipou!`
+                }, { quoted: m });
                 return true;
             }
 
@@ -427,6 +440,7 @@ async function handleComboCommands(sock, m, text, from) {
                 return true;
             }
 
+            delete jogadorArena.equipamentosDesequipadosTurno[chaveEquip];
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmEquip);
             registrarGastoStmNoTurno(jogadorArena, skill.nome, stmEquip);
 

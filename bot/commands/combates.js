@@ -335,13 +335,17 @@ function normalizarArenaDados(arenaObj) {
     return arenaObj;
 }
 
-async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer) {
+async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer, turnoAtual = null) {
     const equipamentos = normalizarEquipamentosJogador(arenaPlayer);
     if (!equipamentos.length) return;
 
     const forAtual = Number(arenaPlayer?.str) || 0;
 
     for (const eq of equipamentos) {
+        if (turnoAtual !== null && Number(eq.turnoEquipado) === Number(turnoAtual)) {
+            continue;
+        }
+
         try {
             const nomeFormatado = String(eq.nome).toUpperCase();
             let caption = '';
@@ -350,7 +354,7 @@ async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer) {
                 const ataqueTotal = (Number(eq.atkBase) || 0) + forAtual;
                 caption = `*${nomeFormatado}*\n\n> Atk: ${eq.atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
             } else if (eq.modo === 'suporte') {
-                caption = `*${nomeFormatado}*\n\n${eq.description}`;
+                caption = `*${nomeFormatado}*\n\nEquipado.`;
             } else {
                 continue;
             }
@@ -768,13 +772,13 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         await salvarArenaAtiva(from, bat);
 
-        // 1. Envia os equipamentos ativos e depois o Card do jogador que combou
+        // 1. Envia os equipamentos ativos (de turnos anteriores) e depois o Card do jogador que combou
         try {
             const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
             const playersData = playersRes.data || {};
             const uidCombou = jogadorQueCombouObj?.uid || buscarUidPlayer(playersData, jogadorQueCombouObj?.numero || jogadorQueCombouObj?.lid);
 
-            await enviarEquipamentosAtivosJogador(sock, from, jogadorQueCombouObj);
+            await enviarEquipamentosAtivosJogador(sock, from, jogadorQueCombouObj, bat.turnoAtual);
 
             if (uidCombou && playersData[uidCombou]) {
                 await enviarCardApresentacaoArena(sock, from, playersData[uidCombou], jogadorQueCombouObj);

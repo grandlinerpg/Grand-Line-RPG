@@ -322,17 +322,89 @@ function normalizarEquipamentosJogador(playerObj) {
     return normalizada;
 }
 
+function normalizarSuportesJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.suportesAtivos;
+    if (!raw) {
+        playerObj.suportesAtivos = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.nome)
+        .map(item => ({
+            id: item.id || '',
+            nome: String(item.nome).trim(),
+            img: String(item.img || '').trim(),
+            duracao: Number(item.duracao) || 0,
+            turnoAtivado: Number(item.turnoAtivado) || 1
+        }))
+        .filter(item => item.duracao >= 1);
+    playerObj.suportesAtivos = normalizada;
+    return normalizada;
+}
+
 function normalizarArenaDados(arenaObj) {
     if (!arenaObj || typeof arenaObj !== 'object') return arenaObj;
     if (arenaObj.p1) {
         normalizarGastosJogador(arenaObj.p1);
         normalizarEquipamentosJogador(arenaObj.p1);
+        normalizarSuportesJogador(arenaObj.p1);
     }
     if (arenaObj.p2) {
         normalizarGastosJogador(arenaObj.p2);
         normalizarEquipamentosJogador(arenaObj.p2);
+        normalizarSuportesJogador(arenaObj.p2);
     }
     return arenaObj;
+}
+
+async function enviarSuportesAtivosJogador(sock, from, arenaPlayer, turnoAtual = 1) {
+    const suportes = normalizarSuportesJogador(arenaPlayer);
+    if (!suportes.length) return false;
+
+    const turnoNum = Number(turnoAtual) || 1;
+    const suportesRestantes = [];
+    let houveAlteracao = false;
+
+    for (const sup of suportes) {
+        const turnoAtivado = Number(sup.turnoAtivado) || 1;
+        const duracao = Number(sup.duracao) || 0;
+        const turnoSkill = (turnoNum - turnoAtivado) + 1;
+
+        if (turnoSkill > duracao) {
+            houveAlteracao = true;
+            continue;
+        }
+
+        if (turnoAtivado !== turnoNum && turnoSkill >= 1 && turnoSkill <= duracao) {
+            try {
+                const nomeFormatado = String(sup.nome).toUpperCase();
+                const caption = `*${nomeFormatado}*\n\n> Turno ${turnoSkill}/${duracao}`;
+
+                const imagemBuffer = await obterBufferImagemHabilidade(sup);
+                if (imagemBuffer) {
+                    await sock.sendMessage(from, { image: imagemBuffer, caption });
+                } else {
+                    await sock.sendMessage(from, { text: caption });
+                }
+            } catch (e) {
+                console.error(`Erro ao enviar skill ativa "${sup?.nome}":`, e.message);
+            }
+        }
+
+        if (turnoSkill < duracao) {
+            suportesRestantes.push(sup);
+        } else {
+            houveAlteracao = true;
+        }
+    }
+
+    if (houveAlteracao) {
+        arenaPlayer.suportesAtivos = suportesRestantes;
+    }
+
+    return houveAlteracao;
 }
 
 async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer, turnoAtual = null) {
@@ -379,8 +451,8 @@ function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     const novaBatalha = {
         grupoJid,
         tipo,
-        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [] },
-        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [] },
+        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [] },
+        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [] },
         fase: 'apresentacao',
         jogadorVez: 1,
         turnoAtual: 1,
@@ -436,6 +508,8 @@ async function comecarCombateDeFato(grupoJid, sock) {
     bat.p2.gastosStmTurno = [];
     bat.p1.equipamentosAtivos = [];
     bat.p2.equipamentosAtivos = [];
+    bat.p1.suportesAtivos = [];
+    bat.p2.suportesAtivos = [];
 
     const cardsPassivasP1 = p1Info ? aplicarPassivasNoJogador(p1Info, bat.p1, bancoHabilidades) : [];
     const cardsPassivasP2 = p2Info ? aplicarPassivasNoJogador(p2Info, bat.p2, bancoHabilidades) : [];
@@ -545,6 +619,12 @@ async function obterArenaAtiva(grupoJid) {
             if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'equipamentosAtivos')) {
                 dadosFirebase.p2.equipamentosAtivos = batalhas[grupoJid]?.p2?.equipamentosAtivos || [];
             }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'suportesAtivos')) {
+                dadosFirebase.p1.suportesAtivos = batalhas[grupoJid]?.p1?.suportesAtivos || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'suportesAtivos')) {
+                dadosFirebase.p2.suportesAtivos = batalhas[grupoJid]?.p2?.suportesAtivos || [];
+            }
             batalhas[grupoJid] = normalizarArenaDados({ ...(batalhas[grupoJid] || {}), ...dadosFirebase });
             return batalhas[grupoJid];
         }
@@ -640,7 +720,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         cooldowns: {},
         essencias: essenciasIniciais,
         gastosStmTurno: [],
-        equipamentosAtivos: []
+        equipamentosAtivos: [],
+        suportesAtivos: []
     };
     const p2 = { 
         lid: desafio.desafiadoLid || desafio.p2Lid, 
@@ -650,7 +731,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         cooldowns: {},
         essencias: essenciasIniciais,
         gastosStmTurno: [],
-        equipamentosAtivos: []
+        equipamentosAtivos: [],
+        suportesAtivos: []
     };
 
     const indexArena = GRUPOS_ARENA.indexOf(from) + 1;
@@ -772,12 +854,14 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         await salvarArenaAtiva(from, bat);
 
-        // 1. Envia os equipamentos ativos (de turnos anteriores) e depois o Card do jogador que combou
+        // 1. Envia as skills de suporte/suplementar ativas, depois os equipamentos ativos e por fim o Card do jogador que combou
+        let houveAlteracaoSuportes = false;
         try {
             const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
             const playersData = playersRes.data || {};
             const uidCombou = jogadorQueCombouObj?.uid || buscarUidPlayer(playersData, jogadorQueCombouObj?.numero || jogadorQueCombouObj?.lid);
 
+            houveAlteracaoSuportes = await enviarSuportesAtivosJogador(sock, from, jogadorQueCombouObj, bat.turnoAtual);
             await enviarEquipamentosAtivosJogador(sock, from, jogadorQueCombouObj, bat.turnoAtual);
 
             if (uidCombou && playersData[uidCombou]) {
@@ -799,6 +883,8 @@ async function handleCombatesCommands(sock, m, text, from) {
                 bat.p2.essencias = novasEssencias;
                 bat.p2.gastosStmTurno = [];
             }
+            await salvarArenaAtiva(from, bat);
+        } else if (houveAlteracaoSuportes) {
             await salvarArenaAtiva(from, bat);
         }
 

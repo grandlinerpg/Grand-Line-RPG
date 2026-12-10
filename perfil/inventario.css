@@ -64,16 +64,20 @@
 #confirm-skill-modal .item-window,
 #skill-result-modal .item-window{
   max-width: 400px;
-  padding: 22px;
   text-align: center;
 }
 
 #sell-modal .item-window {
-  padding: 18px;
   box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+#market-confirm-modal .item-window,
+#market-success-modal .item-window,
+#message-modal .item-window{
+  max-width:400px;
 }
 
 /* =========================
@@ -565,15 +569,6 @@
 /* =========================
    MODAL DE VENDA
 ========================= */
-
-/* JANELA */
-
-#market-confirm-modal .item-window,
-#market-success-modal .item-window,
-#message-modal .item-window{
-  width:90%;
-  max-width:400px;
-}
 
 .sell-min-price {
   font-size: 13px;

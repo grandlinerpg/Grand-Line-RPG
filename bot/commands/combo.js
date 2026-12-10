@@ -12,7 +12,6 @@ const ATRIBUTOS_RANK = {
     5: { stm: 20, atk: 15, def: 15 }
 };
 
-// Tabela de valores de ATK/DEF por Rank (1 a 5) e Nível (1 a 3)
 const MAESTRIA_VALORES = {
     1: { 1: 2,  2: 5,  3: 10 },
     2: { 1: 4,  2: 10, 3: 20 },
@@ -21,7 +20,6 @@ const MAESTRIA_VALORES = {
     5: { 1: 15, 2: 30, 3: 50 }
 };
 
-// Tabela de custo de essência por rank solicitada
 const ESSENCIAS_RANK = {
     1: 1,
     2: 2,
@@ -54,7 +52,6 @@ function normalizar(str) {
 function obterPropriedadesSkill(skill) {
     const prop = skill?.propriedade;
     if (!prop) return [];
-
     let valores = [];
     if (Array.isArray(prop)) {
         valores = prop;
@@ -63,16 +60,12 @@ function obterPropriedadesSkill(skill) {
     } else if (typeof prop === 'string') {
         valores = [prop];
     }
-
-    return valores
-        .map(v => normalizar(v))
-        .filter(Boolean);
+    return valores.map(v => normalizar(v)).filter(Boolean);
 }
 
 function obterPercentualResSkill(skill) {
     const props = obterPropriedadesSkill(skill);
     if (!props.length) return 0.10;
-
     let maior = null;
     for (const p of props) {
         if (PERCENTUAL_PROPRIEDADE[p] !== undefined) {
@@ -81,7 +74,6 @@ function obterPercentualResSkill(skill) {
             }
         }
     }
-
     return maior !== null ? maior : 0.10;
 }
 
@@ -93,7 +85,6 @@ function entradasObjeto(obj) {
 function buscarHabilidadePorNome(banco, nomeBusca) {
     const termo = normalizar(nomeBusca);
     let encontrada = null;
-
     for (const [, subs] of entradasObjeto(banco)) {
         for (const [, skills] of entradasObjeto(subs)) {
             for (const [id, skill] of entradasObjeto(skills)) {
@@ -112,11 +103,9 @@ function buscarHabilidadePorNome(banco, nomeBusca) {
 function obterEntradaSkillJogador(jogadorInfo, idSkill, nomeSkill) {
     const skillsObj = jogadorInfo?.skills || jogadorInfo?.player?.skills;
     if (!skillsObj || typeof skillsObj !== 'object') return null;
-
     if (idSkill && Object.prototype.hasOwnProperty.call(skillsObj, idSkill) && skillsObj[idSkill]) {
         return skillsObj[idSkill];
     }
-
     const alvo = normalizar(nomeSkill);
     const encontrada = Object.entries(skillsObj).find(([chave, valor]) => {
         if (!valor) return false;
@@ -125,7 +114,6 @@ function obterEntradaSkillJogador(jogadorInfo, idSkill, nomeSkill) {
         if (typeof valor === 'object' && valor.nome && normalizar(valor.nome) === alvo) return true;
         return false;
     });
-
     return encontrada ? encontrada[1] : null;
 }
 
@@ -137,7 +125,6 @@ function obterLevelSkillJogador(jogadorInfo, idSkill, nomeSkill) {
     const entrada = obterEntradaSkillJogador(jogadorInfo, idSkill, nomeSkill);
     const rawLevel = typeof entrada === 'object' && entrada !== null ? entrada.level : 1;
     const numLevel = Number(rawLevel);
-
     if (!Number.isFinite(numLevel) || numLevel < 1) return 1;
     if (numLevel > 3) return 3;
     return Math.floor(numLevel);
@@ -147,15 +134,12 @@ function obterAtributoBaseSkill(skill, tipo = 'atk', levelSkill = 1) {
     const rank = Number(skill.rank) || 1;
     const rankValido = MAESTRIA_VALORES[rank] ? rank : 1;
     const levelValido = Math.min(3, Math.max(1, Number(levelSkill) || 1));
-
     if (tipo === 'atk' || tipo === 'def') {
         const tabelaRank = MAESTRIA_VALORES[rankValido];
         return Number(tabelaRank[levelValido]) || 0;
     }
-
     const baseRank = ATRIBUTOS_RANK[rankValido] || {};
     const attrs = skill.atributos || {};
-
     if (attrs[tipo] !== undefined && attrs[tipo] !== null && attrs[tipo] !== '') {
         return Number(attrs[tipo]) || 0;
     }
@@ -184,7 +168,6 @@ async function baixarImagemHabilidade(skill) {
 function buscarJogadorPorSender(playersData, senderId) {
     if (!playersData || !senderId) return null;
     const senderLimpo = limparId(senderId);
-
     const uid = Object.keys(playersData).find(u => {
         const p = playersData[u];
         if (!p) return false;
@@ -195,7 +178,6 @@ function buscarJogadorPorSender(playersData, senderId) {
             limparId(p.number?.n) === senderLimpo
         );
     });
-
     return uid ? { uid, ...playersData[uid] } : null;
 }
 
@@ -212,10 +194,19 @@ function registrarGastoStmNoTurno(jogadorArena, nomeSkill, gastoStm) {
     });
 }
 
+function garantirListaEquipamentos(jogadorArena) {
+    if (!jogadorArena) return [];
+    if (!Array.isArray(jogadorArena.equipamentosAtivos)) {
+        jogadorArena.equipamentosAtivos = jogadorArena.equipamentosAtivos && typeof jogadorArena.equipamentosAtivos === 'object'
+            ? Object.values(jogadorArena.equipamentosAtivos)
+            : [];
+    }
+    return jogadorArena.equipamentosAtivos;
+}
+
 async function checarDerrotaPorStatus(sock, m, from, jogadorPerdedorObj) {
     const hp = Number(jogadorPerdedorObj.hp) ?? 100;
     const stm = Number(jogadorPerdedorObj.sta) ?? 100;
-
     if (hp <= 0 || stm <= 0) {
         await handleCombatesCommands(sock, m, '!win', from);
         return true;
@@ -224,16 +215,17 @@ async function checarDerrotaPorStatus(sock, m, from, jogadorPerdedorObj) {
 }
 
 // ─────────────────────────────────────────────
-// HANDLER PRINCIPAL DO COMBO (!atk, !def E !clash)
+// HANDLER PRINCIPAL DO COMBO (!atk, !def, !clash E !equip)
 // ─────────────────────────────────────────────
 async function handleComboCommands(sock, m, text, from) {
     const ehAtk = text.startsWith('!atk');
     const ehDef = text.startsWith('!def');
     const ehClash = text.startsWith('!clash');
+    const ehEquip = text.startsWith('!equip');
 
-    if (!ehAtk && !ehDef && !ehClash) return false;
+    if (!ehAtk && !ehDef && !ehClash && !ehEquip) return false;
 
-    const prefixo = ehAtk ? '!atk' : (ehDef ? '!def' : '!clash');
+    const prefixo = ehAtk ? '!atk' : (ehDef ? '!def' : (ehClash ? '!clash' : '!equip'));
     const nomeHabilidade = text.slice(prefixo.length).trim();
 
     if (!nomeHabilidade) {
@@ -258,7 +250,6 @@ async function handleComboCommands(sock, m, text, from) {
         const bancoHabilidades = habilidadesRes.data || {};
         const playersData = playersRes.data || {};
 
-        // 1. Busca a Habilidade
         const habResult = buscarHabilidadePorNome(bancoHabilidades, nomeHabilidade);
         if (!habResult) {
             await sock.sendMessage(from, { text: `❌ Habilidade "*${nomeHabilidade}*" não encontrada!` }, { quoted: m });
@@ -267,9 +258,91 @@ async function handleComboCommands(sock, m, text, from) {
 
         const skill = habResult.skill;
         const skillId = habResult.id;
-        const categoriaSkill = String(skill.categoria || '').trim().toLowerCase();
+        const categoriaSkill = normalizar(skill.categoria);
         const skillRank = Number(skill.rank) || 1;
         const skillNomeFormatado = String(skill.nome).toUpperCase();
+
+        const numVez = arenaAtiva.jogadorVez || 1;
+        const jogadorArena = numVez === 1 ? arenaAtiva.p1 : arenaAtiva.p2;
+        const oponenteArena = numVez === 1 ? arenaAtiva.p2 : arenaAtiva.p1;
+
+        if (!jogadorArena.uid) jogadorArena.uid = buscarUidPlayer(playersData, jogadorArena.numero || jogadorArena.lid);
+        if (!oponenteArena.uid) oponenteArena.uid = buscarUidPlayer(playersData, oponenteArena.numero || oponenteArena.lid);
+
+        const jogadorInfo = playersData[jogadorArena.uid] || buscarJogadorPorSender(playersData, senderId);
+        if (!jogadorPossuiSkill(jogadorInfo, skillId, skill.nome)) {
+            await sock.sendMessage(from, { text: `❌ Você não possui a habilidade "*${skill.nome}*"!` }, { quoted: m });
+            return true;
+        }
+
+        const levelSkillJogador = obterLevelSkillJogador(jogadorInfo, skillId, skill.nome);
+        const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
+        const forAtual = Number(jogadorArena.str ?? statsBase.str) || 0;
+
+        // ─────────────────────────────────────────────
+        // PROCESSAMENTO DE EQUIPAMENTO (!equip)
+        // ─────────────────────────────────────────────
+        if (ehEquip) {
+            if (categoriaSkill !== 'equipamento') {
+                await sock.sendMessage(from, { text: `❌ A habilidade "*${skill.nome}*" não é da categoria *Equipamento*!` }, { quoted: m });
+                return true;
+            }
+
+            const listaEquip = garantirListaEquipamentos(jogadorArena);
+            const idxEquipado = listaEquip.findIndex(
+                eq => eq && (eq.id === skillId || normalizar(eq.nome) === normalizar(skill.nome))
+            );
+            const imagemBuffer = await baixarImagemHabilidade(skill);
+
+            if (idxEquipado !== -1) {
+                listaEquip.splice(idxEquipado, 1);
+                await salvarArenaAtiva(from, arenaAtiva);
+
+                const legendaDesequip = `*${skillNomeFormatado}*\n\nDesequipado.`;
+                if (imagemBuffer) {
+                    await sock.sendMessage(from, { image: imagemBuffer, caption: legendaDesequip }, { quoted: m });
+                } else {
+                    await sock.sendMessage(from, { text: legendaDesequip }, { quoted: m });
+                }
+                return true;
+            }
+
+            const tipoEquip = normalizar(skill.tipo);
+            if (tipoEquip === 'defensivo') {
+                return true;
+            }
+
+            const atkBase = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
+            const descricao = String(skill.description || skill.descricao || '').trim();
+            let legendaEquip = '';
+
+            if (tipoEquip === 'ofensivo') {
+                const ataqueTotal = atkBase + forAtual;
+                legendaEquip = `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
+            } else if (tipoEquip === 'suporte') {
+                legendaEquip = `*${skillNomeFormatado}*\n\n${descricao}`;
+            } else {
+                await sock.sendMessage(from, { text: `❌ O equipamento "*${skill.nome}*" possui um tipo inválido ou não configurado.` }, { quoted: m });
+                return true;
+            }
+
+            listaEquip.push({
+                id: skillId,
+                nome: String(skill.nome).trim(),
+                tipo: tipoEquip,
+                atkBase,
+                description: descricao,
+                img: skill.img || ''
+            });
+            await salvarArenaAtiva(from, arenaAtiva);
+
+            if (imagemBuffer) {
+                await sock.sendMessage(from, { image: imagemBuffer, caption: legendaEquip }, { quoted: m });
+            } else {
+                await sock.sendMessage(from, { text: legendaEquip }, { quoted: m });
+            }
+            return true;
+        }
 
         if (ehAtk && categoriaSkill !== 'ofensivo') {
             await sock.sendMessage(from, { text: `❌ A habilidade "*${skill.nome}*" não é do tipo *Ofensivo*!` }, { quoted: m });
@@ -286,29 +359,11 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
-        // Identificação segura baseada estritamente na vez do jogador na arena
-        const numVez = arenaAtiva.jogadorVez || 1;
-        const jogadorArena = numVez === 1 ? arenaAtiva.p1 : arenaAtiva.p2;
-        const oponenteArena = numVez === 1 ? arenaAtiva.p2 : arenaAtiva.p1;
-
-        if (!jogadorArena.uid) jogadorArena.uid = buscarUidPlayer(playersData, jogadorArena.numero || jogadorArena.lid);
-        if (!oponenteArena.uid) oponenteArena.uid = buscarUidPlayer(playersData, oponenteArena.numero || oponenteArena.lid);
-
-        const jogadorInfo = playersData[jogadorArena.uid] || buscarJogadorPorSender(playersData, senderId);
-        if (!jogadorPossuiSkill(jogadorInfo, skillId, skill.nome)) {
-            await sock.sendMessage(from, { text: `❌ Você não possui a habilidade "*${skill.nome}*"!` }, { quoted: m });
-            return true;
-        }
-
-        const levelSkillJogador = obterLevelSkillJogador(jogadorInfo, skillId, skill.nome);
-
-        // Garante que o jogador possui o contador de essências individual inicializado no turno atual
         const essenciaNecessaria = obterCustoEssencia(skillRank);
         if (jogadorArena.essencias === undefined) {
             jogadorArena.essencias = calcularEssencias(arenaAtiva.turnoAtual);
         }
 
-        // Validação de Essências Suficientes
         if (jogadorArena.essencias < essenciaNecessaria) {
             await sock.sendMessage(from, {
                 text: `⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessaria}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`
@@ -351,9 +406,6 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
-        // ─────────────────────────────────────────────
-        // VALIDAÇÃO: Impedir DEF e CLASH sem ataque recebido
-        // ─────────────────────────────────────────────
         const temAtaqueRecebido = (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid);
 
         if ((ehDef || ehClash) && !temAtaqueRecebido) {
@@ -375,10 +427,7 @@ async function handleComboCommands(sock, m, text, from) {
             }
         }
 
-        const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
-        const forAtual = Number(jogadorArena.str ?? statsBase.str) || 0;
         const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
-
         const opInfo = playersData[oponenteArena.uid] || {};
         const opStats = opInfo.player?.stats || opInfo.stats || {};
 
@@ -395,7 +444,6 @@ async function handleComboCommands(sock, m, text, from) {
         if (oponenteArena.sta === undefined) oponenteArena.sta = Number(opStats.sta ?? opStats.stm ?? opStats.sta) || 100;
         if (!oponenteArena.cooldowns || typeof oponenteArena.cooldowns !== 'object') oponenteArena.cooldowns = {};
 
-        // Verificação de Cooldown usando o NOME REAL da skill para exibição correta
         const nomeChaveCd = String(skill.nome).trim();
         const cdAtualSkill = Number(jogadorArena.cooldowns[nomeChaveCd] || 0);
 
@@ -404,7 +452,6 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
-        // Verificação de Cooldown específico do ato de !clash
         const cdAtualClash = Number(jogadorArena.cooldowns['Counter-Clash'] || 0);
         if (ehClash && cdAtualClash > 0) {
             await sock.sendMessage(from, { text: `⏳ A ação de *Clash* está em cooldown por mais ${cdAtualClash} turno(s)!` }, { quoted: m });
@@ -412,8 +459,6 @@ async function handleComboCommands(sock, m, text, from) {
         }
 
         const imagemBuffer = await baixarImagemHabilidade(skill);
-
-        // Desconta as essências do jogador ao usar a skill com sucesso
         jogadorArena.essencias -= essenciaNecessaria;
 
         const percSkill = obterPercentualResSkill(skill);
@@ -464,8 +509,6 @@ async function handleComboCommands(sock, m, text, from) {
             oponenteArena.hp = hpRestante;
 
             arenaAtiva.acoesTurno[chaveTurnoJogador].atk = true;
-
-            // Salva utilizando o NOME da skill na cooldown list
             jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
             registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
@@ -524,7 +567,6 @@ async function handleComboCommands(sock, m, text, from) {
             }
 
             const hpAtual = Number(jogadorArena.hp);
-
             let danoHp = 0;
             let reducaoRes = 0;
             let resRestante = resAtual;
@@ -534,7 +576,6 @@ async function handleComboCommands(sock, m, text, from) {
             if (ataqueRecebido > 0) {
                 if (ataqueRecebido > defTotal) {
                     const danoRestante = ataqueRecebido - defTotal;
-
                     reducaoRes = Math.floor(danoRestante * percAtaqueRecebido);
                     resRestante = Math.max(0, resAtual - reducaoRes);
 
@@ -555,8 +596,6 @@ async function handleComboCommands(sock, m, text, from) {
             }
 
             arenaAtiva.acoesTurno[chaveTurnoJogador].def = true;
-
-            // Salva utilizando o NOME da skill na cooldown list
             jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
             registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
@@ -611,7 +650,6 @@ async function handleComboCommands(sock, m, text, from) {
             }
 
             const hpAtual = Number(jogadorArena.hp);
-
             let danoHp = 0;
             let reducaoRes = 0;
             let resRestante = resAtual;
@@ -641,8 +679,6 @@ async function handleComboCommands(sock, m, text, from) {
             }
 
             arenaAtiva.acoesTurno[chaveTurnoJogador].clash = true;
-
-            // Tanto a skill usada quanto o ato de Clash entram em cooldown
             jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
             jogadorArena.cooldowns['Counter-Clash'] = 2;
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);

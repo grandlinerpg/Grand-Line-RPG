@@ -157,6 +157,11 @@
 
 #market-list{
   height:400px;
+  box-sizing:border-box;
+}
+
+#market-list{
+  height:400px;
 }
 
 .inventory-list::-webkit-scrollbar,
@@ -518,14 +523,6 @@
 /* =========================
    SCROLL DO MERCADO
 ========================= */
-
-#market-list{
-  height:400px;
-  overflow-y:auto;
-  overflow-x:hidden;
-  padding-right:5;  
-  box-sizing:border-box;
-}
 
 .price-box{
   flex:1;

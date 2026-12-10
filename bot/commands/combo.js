@@ -12,6 +12,14 @@ const ATRIBUTOS_RANK = {
     5: { stm: 20, atk: 15, def: 15 }
 };
 
+const ATRIBUTOS_EQUIPAMENTO_RANK = {
+    1: { atk: 2, def: 2, stm: 2 },
+    2: { atk: 4, def: 4, stm: 4 },
+    3: { atk: 6, def: 6, stm: 6 },
+    4: { atk: 8, def: 8, stm: 8 },
+    5: { atk: 10, def: 10, stm: 10 }
+};
+
 const MAESTRIA_VALORES = {
     1: { 1: 2,  2: 5,  3: 10 },
     2: { 1: 4,  2: 10, 3: 20 },
@@ -140,6 +148,18 @@ function obterAtributoBaseSkill(skill, tipo = 'atk', levelSkill = 1) {
     }
     const baseRank = ATRIBUTOS_RANK[rankValido] || {};
     const attrs = skill.atributos || {};
+    if (attrs[tipo] !== undefined && attrs[tipo] !== null && attrs[tipo] !== '') {
+        return Number(attrs[tipo]) || 0;
+    }
+    return Number(baseRank[tipo]) || 0;
+}
+
+function obterAtributoEquipamento(skill, tipo = 'atk') {
+    const rank = Number(skill?.rank) || 1;
+    const rankValido = ATRIBUTOS_EQUIPAMENTO_RANK[rank] ? rank : 1;
+    const baseRank = ATRIBUTOS_EQUIPAMENTO_RANK[rankValido];
+    const attrs = skill?.atributos || {};
+
     if (attrs[tipo] !== undefined && attrs[tipo] !== null && attrs[tipo] !== '') {
         return Number(attrs[tipo]) || 0;
     }
@@ -346,7 +366,16 @@ async function handleComboCommands(sock, m, text, from) {
 
         const levelSkillJogador = obterLevelSkillJogador(jogadorInfo, skillId, skill.nome);
         const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
-        const forAtual = Number(jogadorArena.str ?? statsBase.str) || 0;
+
+        if (jogadorArena.str === undefined) jogadorArena.str = Number(statsBase.str) || 0;
+        if (jogadorArena.agi === undefined) jogadorArena.agi = Number(statsBase.agi) || 0;
+        if (jogadorArena.dex === undefined) jogadorArena.dex = Number(statsBase.dex) || 0;
+        if (jogadorArena.hp === undefined) jogadorArena.hp = Number(statsBase.hp) || 100;
+        if (jogadorArena.sta === undefined) jogadorArena.sta = Number(statsBase.sta ?? statsBase.stm) || 100;
+        if (jogadorArena.res === undefined) jogadorArena.res = Number(statsBase.res) || 0;
+        if (!jogadorArena.cooldowns || typeof jogadorArena.cooldowns !== 'object') jogadorArena.cooldowns = {};
+
+        const forAtual = Number(jogadorArena.str) || 0;
 
         // ─────────────────────────────────────────────
         // PROCESSAMENTO DE EQUIPAMENTO (!equip)
@@ -361,9 +390,18 @@ async function handleComboCommands(sock, m, text, from) {
             const idxEquipado = listaEquip.findIndex(
                 eq => eq && (eq.id === skillId || normalizar(eq.nome) === normalizar(skill.nome))
             );
+            const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
             const imagemBuffer = await baixarImagemHabilidade(skill);
 
             if (idxEquipado !== -1) {
+                const equipAtual = listaEquip[idxEquipado];
+                if (Number(equipAtual.turnoEquipado) === turnoAtual) {
+                    await sock.sendMessage(from, {
+                        text: `⚠️ Você não pode desequipar *${skill.nome}* no mesmo turno em que o equipou!`
+                    }, { quoted: m });
+                    return true;
+                }
+
                 listaEquip.splice(idxEquipado, 1);
                 await salvarArenaAtiva(from, arenaAtiva);
 
@@ -378,35 +416,18 @@ async function handleComboCommands(sock, m, text, from) {
 
             const modoEquip = normalizar(skill.modo);
             const tipoEquip = normalizar(skill.tipo);
-            const atkBase = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
-            const defBase = obterAtributoBaseSkill(skill, 'def', levelSkillJogador);
+            const atkBase = obterAtributoEquipamento(skill, 'atk');
+            const defBase = obterAtributoEquipamento(skill, 'def');
+            const stmEquip = obterAtributoEquipamento(skill, 'stm');
             const descricao = String(skill.description || skill.descricao || '').trim();
 
-            if (modoEquip === 'defensivo') {
-                listaEquip.push({
-                    id: skillId,
-                    nome: String(skill.nome).trim(),
-                    modo: modoEquip,
-                    tipo: tipoEquip,
-                    atkBase,
-                    defBase,
-                    description: descricao,
-                    img: skill.img || ''
-                });
-                await salvarArenaAtiva(from, arenaAtiva);
-                return true;
-            }
-
-            let legendaEquip = '';
-            if (modoEquip === 'ofensivo') {
-                const ataqueTotal = atkBase + forAtual;
-                legendaEquip = `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
-            } else if (modoEquip === 'suporte') {
-                legendaEquip = `*${skillNomeFormatado}*\n\n${descricao}`;
-            } else {
+            if (!['ofensivo', 'defensivo', 'suporte'].includes(modoEquip)) {
                 await sock.sendMessage(from, { text: `❌ O equipamento "*${skill.nome}*" possui um modo inválido ou não configurado.` }, { quoted: m });
                 return true;
             }
+
+            jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmEquip);
+            registrarGastoStmNoTurno(jogadorArena, skill.nome, stmEquip);
 
             listaEquip.push({
                 id: skillId,
@@ -416,15 +437,31 @@ async function handleComboCommands(sock, m, text, from) {
                 atkBase,
                 defBase,
                 description: descricao,
-                img: skill.img || ''
+                img: skill.img || '',
+                turnoEquipado: turnoAtual
             });
             await salvarArenaAtiva(from, arenaAtiva);
+
+            if (modoEquip === 'defensivo') {
+                await checarDerrotaPorStatus(sock, m, from, jogadorArena);
+                return true;
+            }
+
+            let legendaEquip = '';
+            if (modoEquip === 'ofensivo') {
+                const ataqueTotal = atkBase + forAtual;
+                legendaEquip = `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
+            } else {
+                legendaEquip = `*${skillNomeFormatado}*\n\n${descricao}`;
+            }
 
             if (imagemBuffer) {
                 await sock.sendMessage(from, { image: imagemBuffer, caption: legendaEquip }, { quoted: m });
             } else {
                 await sock.sendMessage(from, { text: legendaEquip }, { quoted: m });
             }
+
+            await checarDerrotaPorStatus(sock, m, from, jogadorArena);
             return true;
         }
 
@@ -523,17 +560,9 @@ async function handleComboCommands(sock, m, text, from) {
         const opInfo = playersData[oponenteArena.uid] || {};
         const opStats = opInfo.player?.stats || opInfo.stats || {};
 
-        if (jogadorArena.str === undefined) jogadorArena.str = Number(statsBase.str) || 0;
-        if (jogadorArena.agi === undefined) jogadorArena.agi = Number(statsBase.agi) || 0;
-        if (jogadorArena.dex === undefined) jogadorArena.dex = Number(statsBase.dex) || 0;
-        if (jogadorArena.hp === undefined) jogadorArena.hp = Number(statsBase.hp) || 100;
-        if (jogadorArena.sta === undefined) jogadorArena.sta = Number(statsBase.sta ?? statsBase.stm ?? statsBase.sta) || 100;
-        if (jogadorArena.res === undefined) jogadorArena.res = Number(statsBase.res) || 0;
-        if (!jogadorArena.cooldowns || typeof jogadorArena.cooldowns !== 'object') jogadorArena.cooldowns = {};
-
         if (oponenteArena.hp === undefined) oponenteArena.hp = Number(opStats.hp) || 100;
         if (oponenteArena.res === undefined) oponenteArena.res = Number(opStats.res) || 0;
-        if (oponenteArena.sta === undefined) oponenteArena.sta = Number(opStats.sta ?? opStats.stm ?? opStats.sta) || 100;
+        if (oponenteArena.sta === undefined) oponenteArena.sta = Number(opStats.sta ?? opStats.stm) || 100;
         if (!oponenteArena.cooldowns || typeof oponenteArena.cooldowns !== 'object') oponenteArena.cooldowns = {};
 
         const nomeChaveCd = String(skill.nome).trim();

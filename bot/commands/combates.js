@@ -297,11 +297,74 @@ function normalizarGastosJogador(playerObj) {
     return normalizada;
 }
 
+function normalizarEquipamentosJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.equipamentosAtivos;
+    if (!raw) {
+        playerObj.equipamentosAtivos = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.nome)
+        .map(item => ({
+            id: item.id || '',
+            nome: String(item.nome).trim(),
+            modo: normalizarTexto(item.modo || item.tipo),
+            tipo: normalizarTexto(item.tipo),
+            atkBase: Number(item.atkBase) || 0,
+            defBase: Number(item.defBase ?? item.atkBase) || 0,
+            description: String(item.description || '').trim(),
+            img: String(item.img || '').trim(),
+            turnoEquipado: Number(item.turnoEquipado) || 1
+        }));
+    playerObj.equipamentosAtivos = normalizada;
+    return normalizada;
+}
+
 function normalizarArenaDados(arenaObj) {
     if (!arenaObj || typeof arenaObj !== 'object') return arenaObj;
-    if (arenaObj.p1) normalizarGastosJogador(arenaObj.p1);
-    if (arenaObj.p2) normalizarGastosJogador(arenaObj.p2);
+    if (arenaObj.p1) {
+        normalizarGastosJogador(arenaObj.p1);
+        normalizarEquipamentosJogador(arenaObj.p1);
+    }
+    if (arenaObj.p2) {
+        normalizarGastosJogador(arenaObj.p2);
+        normalizarEquipamentosJogador(arenaObj.p2);
+    }
     return arenaObj;
+}
+
+async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer) {
+    const equipamentos = normalizarEquipamentosJogador(arenaPlayer);
+    if (!equipamentos.length) return;
+
+    const forAtual = Number(arenaPlayer?.str) || 0;
+
+    for (const eq of equipamentos) {
+        try {
+            const nomeFormatado = String(eq.nome).toUpperCase();
+            let caption = '';
+
+            if (eq.modo === 'ofensivo') {
+                const ataqueTotal = (Number(eq.atkBase) || 0) + forAtual;
+                caption = `*${nomeFormatado}*\n\n> Atk: ${eq.atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
+            } else if (eq.modo === 'suporte') {
+                caption = `*${nomeFormatado}*\n\n${eq.description}`;
+            } else {
+                continue;
+            }
+
+            const imagemBuffer = await obterBufferImagemHabilidade(eq);
+            if (imagemBuffer) {
+                await sock.sendMessage(from, { image: imagemBuffer, caption });
+            } else {
+                await sock.sendMessage(from, { text: caption });
+            }
+        } catch (e) {
+            console.error(`Erro ao enviar equipamento ativo "${eq?.nome}":`, e.message);
+        }
+    }
 }
 
 function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
@@ -312,8 +375,8 @@ function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     const novaBatalha = {
         grupoJid,
         tipo,
-        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [] },
-        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [] },
+        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [] },
+        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [] },
         fase: 'apresentacao',
         jogadorVez: 1,
         turnoAtual: 1,
@@ -367,6 +430,8 @@ async function comecarCombateDeFato(grupoJid, sock) {
     bat.p2.essencias = essenciasTurno1;
     bat.p1.gastosStmTurno = [];
     bat.p2.gastosStmTurno = [];
+    bat.p1.equipamentosAtivos = [];
+    bat.p2.equipamentosAtivos = [];
 
     const cardsPassivasP1 = p1Info ? aplicarPassivasNoJogador(p1Info, bat.p1, bancoHabilidades) : [];
     const cardsPassivasP2 = p2Info ? aplicarPassivasNoJogador(p2Info, bat.p2, bancoHabilidades) : [];
@@ -470,6 +535,12 @@ async function obterArenaAtiva(grupoJid) {
             if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'gastosStmTurno')) {
                 dadosFirebase.p2.gastosStmTurno = batalhas[grupoJid]?.p2?.gastosStmTurno || [];
             }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'equipamentosAtivos')) {
+                dadosFirebase.p1.equipamentosAtivos = batalhas[grupoJid]?.p1?.equipamentosAtivos || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'equipamentosAtivos')) {
+                dadosFirebase.p2.equipamentosAtivos = batalhas[grupoJid]?.p2?.equipamentosAtivos || [];
+            }
             batalhas[grupoJid] = normalizarArenaDados({ ...(batalhas[grupoJid] || {}), ...dadosFirebase });
             return batalhas[grupoJid];
         }
@@ -564,7 +635,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         uid: desafio.desafianteUid || desafio.p1Uid,
         cooldowns: {},
         essencias: essenciasIniciais,
-        gastosStmTurno: []
+        gastosStmTurno: [],
+        equipamentosAtivos: []
     };
     const p2 = { 
         lid: desafio.desafiadoLid || desafio.p2Lid, 
@@ -573,7 +645,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         uid: desafio.desafiadoUid || desafio.p2Uid,
         cooldowns: {},
         essencias: essenciasIniciais,
-        gastosStmTurno: []
+        gastosStmTurno: [],
+        equipamentosAtivos: []
     };
 
     const indexArena = GRUPOS_ARENA.indexOf(from) + 1;
@@ -695,11 +768,13 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         await salvarArenaAtiva(from, bat);
 
-        // 1. Envia Card do jogador que combou (ainda com os gastos do turno que ele acabou de jogar)
+        // 1. Envia os equipamentos ativos e depois o Card do jogador que combou
         try {
             const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
             const playersData = playersRes.data || {};
             const uidCombou = jogadorQueCombouObj?.uid || buscarUidPlayer(playersData, jogadorQueCombouObj?.numero || jogadorQueCombouObj?.lid);
+
+            await enviarEquipamentosAtivosJogador(sock, from, jogadorQueCombouObj);
 
             if (uidCombou && playersData[uidCombou]) {
                 await enviarCardApresentacaoArena(sock, from, playersData[uidCombou], jogadorQueCombouObj);

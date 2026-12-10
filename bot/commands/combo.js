@@ -159,9 +159,10 @@ function obterAtributoEquipamento(skill, tipo = 'atk') {
     const rankValido = ATRIBUTOS_EQUIPAMENTO_RANK[rank] ? rank : 1;
     const baseRank = ATRIBUTOS_EQUIPAMENTO_RANK[rankValido];
     const attrs = skill?.atributos || {};
+    const valAttr = Number(attrs[tipo]);
 
-    if (attrs[tipo] !== undefined && attrs[tipo] !== null && attrs[tipo] !== '') {
-        return Number(attrs[tipo]) || 0;
+    if (Number.isFinite(valAttr) && valAttr > 0) {
+        return valAttr;
     }
     return Number(baseRank[tipo]) || 0;
 }
@@ -367,12 +368,12 @@ async function handleComboCommands(sock, m, text, from) {
         const levelSkillJogador = obterLevelSkillJogador(jogadorInfo, skillId, skill.nome);
         const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
 
-        if (jogadorArena.str === undefined) jogadorArena.str = Number(statsBase.str) || 0;
-        if (jogadorArena.agi === undefined) jogadorArena.agi = Number(statsBase.agi) || 0;
-        if (jogadorArena.dex === undefined) jogadorArena.dex = Number(statsBase.dex) || 0;
-        if (jogadorArena.hp === undefined) jogadorArena.hp = Number(statsBase.hp) || 100;
-        if (jogadorArena.sta === undefined) jogadorArena.sta = Number(statsBase.sta ?? statsBase.stm) || 100;
-        if (jogadorArena.res === undefined) jogadorArena.res = Number(statsBase.res) || 0;
+        if (jogadorArena.str == null) jogadorArena.str = Number(statsBase.str) || 0;
+        if (jogadorArena.agi == null) jogadorArena.agi = Number(statsBase.agi) || 0;
+        if (jogadorArena.dex == null) jogadorArena.dex = Number(statsBase.dex) || 0;
+        if (jogadorArena.hp == null) jogadorArena.hp = Number(statsBase.hp) || 100;
+        if (jogadorArena.sta == null) jogadorArena.sta = Number(statsBase.sta ?? statsBase.stm) || 100;
+        if (jogadorArena.res == null) jogadorArena.res = Number(statsBase.res) || 0;
         if (!jogadorArena.cooldowns || typeof jogadorArena.cooldowns !== 'object') jogadorArena.cooldowns = {};
 
         const forAtual = Number(jogadorArena.str) || 0;
@@ -560,9 +561,9 @@ async function handleComboCommands(sock, m, text, from) {
         const opInfo = playersData[oponenteArena.uid] || {};
         const opStats = opInfo.player?.stats || opInfo.stats || {};
 
-        if (oponenteArena.hp === undefined) oponenteArena.hp = Number(opStats.hp) || 100;
-        if (oponenteArena.res === undefined) oponenteArena.res = Number(opStats.res) || 0;
-        if (oponenteArena.sta === undefined) oponenteArena.sta = Number(opStats.sta ?? opStats.stm) || 100;
+        if (oponenteArena.hp == null) oponenteArena.hp = Number(opStats.hp) || 100;
+        if (oponenteArena.res == null) oponenteArena.res = Number(opStats.res) || 0;
+        if (oponenteArena.sta == null) oponenteArena.sta = Number(opStats.sta ?? opStats.stm) || 100;
         if (!oponenteArena.cooldowns || typeof oponenteArena.cooldowns !== 'object') oponenteArena.cooldowns = {};
 
         const nomeChaveCd = String(skill.nome).trim();

@@ -204,6 +204,75 @@ function garantirListaEquipamentos(jogadorArena) {
     return jogadorArena.equipamentosAtivos;
 }
 
+function obterRequisitosEquipamento(skill) {
+    const eqNode = skill?.equipamento;
+    if (!eqNode || typeof eqNode !== 'object') return [];
+
+    const requisitos = [];
+    for (const [tipoRaw, qtdRaw] of Object.entries(eqNode)) {
+        const tipoNorm = normalizar(tipoRaw);
+        const qtd = Number(qtdRaw);
+        if (tipoNorm && Number.isFinite(qtd) && qtd > 0) {
+            requisitos.push({
+                tipoOriginal: String(tipoRaw).trim(),
+                tipoNorm,
+                quantidade: Math.floor(qtd)
+            });
+        }
+    }
+    return requisitos;
+}
+
+function resolverEquipamentoSkill(skill, jogadorArena, atributo = 'atk') {
+    const requisitos = obterRequisitosEquipamento(skill);
+    if (!requisitos.length) {
+        return { valido: true, valores: [], soma: 0 };
+    }
+
+    const equipamentosAtivos = garantirListaEquipamentos(jogadorArena);
+    const obterValorEq = (eq) => {
+        if (atributo === 'def') {
+            return Number(eq?.defBase ?? eq?.atkBase) || 0;
+        }
+        return Number(eq?.atkBase) || 0;
+    };
+
+    let melhorOpcao = null;
+
+    for (const req of requisitos) {
+        const compativeis = equipamentosAtivos
+            .filter(eq => eq && normalizar(eq.tipo) === req.tipoNorm)
+            .sort((a, b) => obterValorEq(b) - obterValorEq(a));
+
+        if (compativeis.length >= req.quantidade) {
+            const selecionados = compativeis.slice(0, req.quantidade);
+            const valores = selecionados.map(obterValorEq);
+            const soma = valores.reduce((acc, val) => acc + val, 0);
+
+            if (!melhorOpcao || soma > melhorOpcao.soma) {
+                melhorOpcao = { valido: true, valores, soma };
+            }
+        }
+    }
+
+    if (melhorOpcao) {
+        return melhorOpcao;
+    }
+
+    return { valido: false, requisitos };
+}
+
+function formatarErroEquipamento(nomeSkill, requisitos) {
+    if (requisitos.length === 1) {
+        const req = requisitos[0];
+        return `❌ A habilidade *${nomeSkill}* exige *${req.quantidade}x ${req.tipoOriginal}* equipado(a)!`;
+    }
+    const listaTexto = requisitos
+        .map(r => `*${r.quantidade}x ${r.tipoOriginal}*`)
+        .join(' ou ');
+    return `❌ A habilidade *${nomeSkill}* exige um dos seguintes equipamentos empunhados: ${listaTexto}!`;
+}
+
 async function checarDerrotaPorStatus(sock, m, from, jogadorPerdedorObj) {
     const hp = Number(jogadorPerdedorObj.hp) ?? 100;
     const stm = Number(jogadorPerdedorObj.sta) ?? 100;
@@ -307,30 +376,45 @@ async function handleComboCommands(sock, m, text, from) {
                 return true;
             }
 
+            const modoEquip = normalizar(skill.modo);
             const tipoEquip = normalizar(skill.tipo);
-            if (tipoEquip === 'defensivo') {
+            const atkBase = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
+            const defBase = obterAtributoBaseSkill(skill, 'def', levelSkillJogador);
+            const descricao = String(skill.description || skill.descricao || '').trim();
+
+            if (modoEquip === 'defensivo') {
+                listaEquip.push({
+                    id: skillId,
+                    nome: String(skill.nome).trim(),
+                    modo: modoEquip,
+                    tipo: tipoEquip,
+                    atkBase,
+                    defBase,
+                    description: descricao,
+                    img: skill.img || ''
+                });
+                await salvarArenaAtiva(from, arenaAtiva);
                 return true;
             }
 
-            const atkBase = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
-            const descricao = String(skill.description || skill.descricao || '').trim();
             let legendaEquip = '';
-
-            if (tipoEquip === 'ofensivo') {
+            if (modoEquip === 'ofensivo') {
                 const ataqueTotal = atkBase + forAtual;
                 legendaEquip = `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
-            } else if (tipoEquip === 'suporte') {
+            } else if (modoEquip === 'suporte') {
                 legendaEquip = `*${skillNomeFormatado}*\n\n${descricao}`;
             } else {
-                await sock.sendMessage(from, { text: `❌ O equipamento "*${skill.nome}*" possui um tipo inválido ou não configurado.` }, { quoted: m });
+                await sock.sendMessage(from, { text: `❌ O equipamento "*${skill.nome}*" possui um modo inválido ou não configurado.` }, { quoted: m });
                 return true;
             }
 
             listaEquip.push({
                 id: skillId,
                 nome: String(skill.nome).trim(),
+                modo: modoEquip,
                 tipo: tipoEquip,
                 atkBase,
+                defBase,
                 description: descricao,
                 img: skill.img || ''
             });
@@ -427,6 +511,14 @@ async function handleComboCommands(sock, m, text, from) {
             }
         }
 
+        // Validação de Equipamento Empunhado (para skills Ofensivas/Clash e Defensivas)
+        const atributoEquip = ehDef ? 'def' : 'atk';
+        const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
+        if (!equipRes.valido) {
+            await sock.sendMessage(from, { text: formatarErroEquipamento(skill.nome, equipRes.requisitos) }, { quoted: m });
+            return true;
+        }
+
         const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
         const opInfo = playersData[oponenteArena.uid] || {};
         const opStats = opInfo.player?.stats || opInfo.stats || {};
@@ -469,7 +561,7 @@ async function handleComboCommands(sock, m, text, from) {
         // ─────────────────────────────────────────────
         if (ehAtk) {
             const atkSkill = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
-            const ataqueTotal = atkSkill + forAtual;
+            const ataqueTotal = atkSkill + equipRes.soma + forAtual;
 
             if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === oponenteArena.uid) {
                 const atkAntigo = arenaAtiva.ataquePendente;
@@ -519,8 +611,10 @@ async function handleComboCommands(sock, m, text, from) {
                 ? `O ataque passou a Res do adversário e atingiu o HP.`
                 : `O ataque não superou a Res do adversário e não causou dano ao HP.`;
 
+            const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
+
             const legendaAtk = `*${skillNomeFormatado}*\n\n` +
-                               `> Atk: ${atkSkill} + ${forAtual} (For) = ${ataqueTotal}\n\n` +
+                               `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
                                `${textoResumoSimulado}\n\n` +
                                `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
                                `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
@@ -540,7 +634,7 @@ async function handleComboCommands(sock, m, text, from) {
         if (ehDef) {
             const defSkill = obterAtributoBaseSkill(skill, 'def', levelSkillJogador);
             const metadeFor = Math.floor(forAtual * 0.5);
-            const defTotal = defSkill + metadeFor;
+            const defTotal = defSkill + equipRes.soma + metadeFor;
 
             let ataqueRecebido = 0;
             let percAtaqueRecebido = percSkill;
@@ -602,8 +696,10 @@ async function handleComboCommands(sock, m, text, from) {
 
             await salvarArenaAtiva(from, arenaAtiva);
 
+            const partesDef = [defSkill, ...equipRes.valores, `${metadeFor} (50% For)`];
+
             const legendaDef = `*${skillNomeFormatado}*\n\n` +
-                               `> Def: ${defSkill} + ${metadeFor} (50% For) = ${defTotal}\n\n` +
+                               `> Def: ${partesDef.join(' + ')} = ${defTotal}\n\n` +
                                `${textoResumoDef}\n\n` +
                                `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}\n` +
                                `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
@@ -623,7 +719,7 @@ async function handleComboCommands(sock, m, text, from) {
         // ─────────────────────────────────────────────
         if (ehClash) {
             const atkSkill = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
-            const clashTotal = atkSkill + forAtual;
+            const clashTotal = atkSkill + equipRes.soma + forAtual;
 
             let ataqueRecebido = 0;
             let percAtaqueRecebido = percSkill;
@@ -686,8 +782,10 @@ async function handleComboCommands(sock, m, text, from) {
 
             await salvarArenaAtiva(from, arenaAtiva);
 
+            const partesClash = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
+
             const legendaClash = `*${skillNomeFormatado}*\n\n` +
-                                 `> Atk: ${atkSkill} + ${forAtual} (For) = ${clashTotal}\n\n` +
+                                 `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
                                  `${textoResumoClash}\n\n` +
                                  `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}\n` +
                                  `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;

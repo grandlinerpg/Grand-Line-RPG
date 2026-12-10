@@ -870,9 +870,9 @@ async function handleComboCommands(sock, m, text, from) {
             if (!item.legenda) continue;
             const imagemBuffer = imagens[i];
             if (imagemBuffer) {
-                await sock.sendMessage(from, { image: imagemBuffer, caption: item.legenda }, { quoted: m });
+                await sock.sendMessage(from, { image: imagemBuffer, caption: item.legenda });
             } else {
-                await sock.sendMessage(from, { text: item.legenda }, { quoted: m });
+                await sock.sendMessage(from, { text: item.legenda });
             }
         }
 

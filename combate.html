@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arena de Combate</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="combate.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 class="brand-title">ARENA DE COMBATE</h1>
+      <div class="control-group">
+        <label for="selectArena">Arena</label>
+        <select id="selectArena"></select>
+      </div>
+      <div class="control-group">
+        <label for="selectAtuando">Atuar como</label>
+        <select id="selectAtuando"></select>
+      </div>
+    </div>
+    <div class="topbar-center">
+      <span id="badgeTipo" class="badge badge-gold">PVP</span>
+      <span id="badgeFase" class="badge">AGUARDANDO</span>
+      <div class="turn-pill">
+        <span>TURNO <strong id="lblTurno">0</strong></span>
+        <span class="sep">|</span>
+        <span id="lblTimer">30:00</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <button id="btnNovoCombate" class="btn btn-gold">Novo Combate</button>
+      <button id="btnIniciarCombate" class="btn btn-emerald hidden">Iniciar (!iniciar)</button>
+      <button id="btnDeclararWin" class="btn btn-outline hidden">Vitória (!win)</button>
+      <button id="btnFimCombate" class="btn btn-danger hidden">Encerrar</button>
+    </div>
+  </header>
+
+  <main class="arena-layout">
+    <aside id="cardP1" class="fighter-panel"></aside>
+
+    <section class="battle-center">
+      <div id="bannerVez" class="turn-banner">
+        Selecione uma arena ou crie um novo combate para começar.
+      </div>
+      <div id="alertaAtaquePendente" class="pending-alert hidden"></div>
+      <div id="battleLog" class="battle-log"></div>
+    </section>
+
+    <aside id="cardP2" class="fighter-panel"></aside>
+  </main>
+
+  <section class="action-deck">
+    <div class="combo-bar">
+      <div class="combo-queue-wrap">
+        <span class="combo-label">FILA DE COMBO</span>
+        <div id="comboQueueList" class="combo-queue-list">
+          <span class="muted">Nenhuma ação enfileirada (clique em uma habilidade ou adicione à fila).</span>
+        </div>
+      </div>
+      <div class="combo-controls">
+        <label class="toggle-prox">
+          <input type="checkbox" id="chkComboProx">
+          <span>+ !prox no final</span>
+        </label>
+        <button id="btnLimparFila" class="btn btn-outline btn-sm">Limpar</button>
+        <button id="btnExecutarFila" class="btn btn-gold btn-sm">Executar Combo</button>
+        <button id="btnProxTurno" class="btn btn-emerald btn-sm">Passar Turno (!prox)</button>
+      </div>
+    </div>
+
+    <div class="skills-header">
+      <div class="tabs" id="skillTabs">
+        <button class="tab active" data-cat="todas">Todas</button>
+        <button class="tab" data-cat="ofensivo">Ofensivo</button>
+        <button class="tab" data-cat="defensivo">Defensivo</button>
+        <button class="tab" data-cat="suporte">Suporte / Supl.</button>
+        <button class="tab" data-cat="equipamento">Equipamento</button>
+        <button class="tab" data-cat="passiva">Passivas</button>
+      </div>
+      <input type="text" id="inputBuscaSkill" class="search-input" placeholder="Buscar habilidade...">
+    </div>
+
+    <div id="skillsGrid" class="skills-grid"></div>
+  </section>
+
+  <div id="modalNovoCombate" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>INICIAR COMBATE NA ARENA</h2>
+        <button id="btnFecharModal" class="icon-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="modalArenaId">ID / Nome da Arena</label>
+          <input type="text" id="modalArenaId" value="arena_1" placeholder="Ex: arena_1 ou coliseu">
+        </div>
+        <div class="field">
+          <label for="modalTipo">Tipo de Combate</label>
+          <select id="modalTipo">
+            <option value="PVP">PVP (Recompensas + Ranking)</option>
+            <option value="AMISTOSO">AMISTOSO (Sem alterações de ranking)</option>
+            <option value="COLISEU">COLISEU (Pontos de temporada)</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="modalP1">Lutador 1 (P1)</label>
+            <select id="modalP1"></select>
+          </div>
+          <div class="field">
+            <label for="modalP2">Lutador 2 (P2)</label>
+            <select id="modalP2"></select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnCancelarModal" class="btn btn-outline">Cancelar</button>
+        <button id="btnConfirmarCombate" class="btn btn-gold">Criar Combate</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script type="module" src="combate.js"></script>
+</body>
+</html>

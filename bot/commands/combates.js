@@ -14,6 +14,7 @@ const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/uploa
 const IMAGEM_PADRAO = 'https://res.cloudinary.com/djh45admn/image/upload/v1778336777/Picsart_26-05-07_12-17-03-057_nkedrn.png';
 
 const ORDEM_ATRIBUTOS_PASSIVA = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
+const ATRIBUTOS_REVERTIVEIS_EFEITO = ['str', 'res', 'dex', 'agi'];
 
 const batalhas = {};
 
@@ -344,17 +345,80 @@ function normalizarSuportesJogador(playerObj) {
     return normalizada;
 }
 
+function normalizarEfeitosJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.efeitosAtivos;
+    if (!raw) {
+        playerObj.efeitosAtivos = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.nome)
+        .map(item => ({
+            chave: String(item.chave || normalizarTexto(item.nome)).trim(),
+            nome: String(item.nome).trim(),
+            emoji: String(item.emoji || '').trim(),
+            duracao: Math.floor(Number(item.duracao) || 0),
+            turnoAtivado: Number(item.turnoAtivado) || 1,
+            turnoEfeito: Number(item.turnoEfeito) >= 1 ? Math.floor(Number(item.turnoEfeito)) : 1,
+            origemSkill: String(item.origemSkill || '').trim(),
+            atributos: item.atributos && typeof item.atributos === 'object' ? item.atributos : null,
+            deltasAplicados: item.deltasAplicados && typeof item.deltasAplicados === 'object' ? item.deltasAplicados : null
+        }))
+        .filter(item => item.duracao >= 1);
+    playerObj.efeitosAtivos = normalizada;
+    return normalizada;
+}
+
+function reverterEfeitoNoJogador(arenaPlayer, efeito) {
+    if (!arenaPlayer || !efeito || !efeito.deltasAplicados || typeof efeito.deltasAplicados !== 'object') {
+        return;
+    }
+
+    for (const chaveNorm of ATRIBUTOS_REVERTIVEIS_EFEITO) {
+        const delta = Number(efeito.deltasAplicados[chaveNorm]);
+        if (!Number.isFinite(delta) || delta === 0) continue;
+
+        const valorAtual = Number(arenaPlayer[chaveNorm]) || 0;
+        arenaPlayer[chaveNorm] = Math.max(0, valorAtual - delta);
+    }
+}
+
+function avancarEfeitosAtivosJogador(arenaPlayer) {
+    const efeitos = normalizarEfeitosJogador(arenaPlayer);
+    if (!efeitos.length) return false;
+
+    const restantes = [];
+    for (const ef of efeitos) {
+        const proximoTurno = (Number(ef.turnoEfeito) || 1) + 1;
+        if (proximoTurno <= ef.duracao) {
+            restantes.push({
+                ...ef,
+                turnoEfeito: proximoTurno
+            });
+        } else {
+            reverterEfeitoNoJogador(arenaPlayer, ef);
+        }
+    }
+
+    arenaPlayer.efeitosAtivos = restantes;
+    return true;
+}
+
 function normalizarArenaDados(arenaObj) {
     if (!arenaObj || typeof arenaObj !== 'object') return arenaObj;
     if (arenaObj.p1) {
         normalizarGastosJogador(arenaObj.p1);
         normalizarEquipamentosJogador(arenaObj.p1);
         normalizarSuportesJogador(arenaObj.p1);
+        normalizarEfeitosJogador(arenaObj.p1);
     }
     if (arenaObj.p2) {
         normalizarGastosJogador(arenaObj.p2);
         normalizarEquipamentosJogador(arenaObj.p2);
         normalizarSuportesJogador(arenaObj.p2);
+        normalizarEfeitosJogador(arenaObj.p2);
     }
     return arenaObj;
 }
@@ -451,8 +515,8 @@ function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     const novaBatalha = {
         grupoJid,
         tipo,
-        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [] },
-        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [] },
+        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
+        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
         fase: 'apresentacao',
         jogadorVez: 1,
         turnoAtual: 1,
@@ -510,6 +574,8 @@ async function comecarCombateDeFato(grupoJid, sock) {
     bat.p2.equipamentosAtivos = [];
     bat.p1.suportesAtivos = [];
     bat.p2.suportesAtivos = [];
+    bat.p1.efeitosAtivos = [];
+    bat.p2.efeitosAtivos = [];
 
     const cardsPassivasP1 = p1Info ? aplicarPassivasNoJogador(p1Info, bat.p1, bancoHabilidades) : [];
     const cardsPassivasP2 = p2Info ? aplicarPassivasNoJogador(p2Info, bat.p2, bancoHabilidades) : [];
@@ -625,6 +691,12 @@ async function obterArenaAtiva(grupoJid) {
             if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'suportesAtivos')) {
                 dadosFirebase.p2.suportesAtivos = batalhas[grupoJid]?.p2?.suportesAtivos || [];
             }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'efeitosAtivos')) {
+                dadosFirebase.p1.efeitosAtivos = batalhas[grupoJid]?.p1?.efeitosAtivos || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'efeitosAtivos')) {
+                dadosFirebase.p2.efeitosAtivos = batalhas[grupoJid]?.p2?.efeitosAtivos || [];
+            }
             batalhas[grupoJid] = normalizarArenaDados({ ...(batalhas[grupoJid] || {}), ...dadosFirebase });
             return batalhas[grupoJid];
         }
@@ -665,6 +737,21 @@ async function resetarArenaAguardando(grupoJid, batAtual) {
     await salvarArenaAtiva(grupoJid, arenaReset);
 }
 
+function formatarListaEfeitosAtivosCard(arenaPlayer) {
+    const efeitos = normalizarEfeitosJogador(arenaPlayer);
+    if (!efeitos.length) return '';
+
+    const linhas = efeitos
+        .filter(ef => ef.duracao >= 1 && ef.turnoEfeito <= ef.duracao)
+        .map(ef => {
+            const sufixo = `(${ef.turnoEfeito}/${ef.duracao})`;
+            return ef.emoji ? `> ${ef.emoji} ${ef.nome} ${sufixo}` : `> ${ef.nome} ${sufixo}`;
+        });
+
+    if (!linhas.length) return '';
+    return `\n\n${linhas.join('\n')}`;
+}
+
 function formatarListaGastosStm(arenaPlayer) {
     const itens = normalizarGastosJogador(arenaPlayer);
     const linhas = itens.map(item => `-${Number(item.gasto) || 0} Stm ${String(item.skill).trim()}`);
@@ -694,6 +781,7 @@ async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) 
                       `> Dex: ${dex} | Agi: ${agi}\n` +
                       `> Stm: ${sta} | HP: ${hp}`;
 
+        caption += formatarListaEfeitosAtivosCard(arenaPlayer);
         caption += formatarListaGastosStm(arenaPlayer);
 
         const imagemBuffer = await obterBufferImagemPersonagem(character);
@@ -721,7 +809,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         essencias: essenciasIniciais,
         gastosStmTurno: [],
         equipamentosAtivos: [],
-        suportesAtivos: []
+        suportesAtivos: [],
+        efeitosAtivos: []
     };
     const p2 = { 
         lid: desafio.desafiadoLid || desafio.p2Lid, 
@@ -732,7 +821,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         essencias: essenciasIniciais,
         gastosStmTurno: [],
         equipamentosAtivos: [],
-        suportesAtivos: []
+        suportesAtivos: [],
+        efeitosAtivos: []
     };
 
     const indexArena = GRUPOS_ARENA.indexOf(from) + 1;
@@ -871,6 +961,9 @@ async function handleCombatesCommands(sock, m, text, from) {
             console.error('Erro ao buscar dados do jogador que combou no !prox:', e.message);
         }
 
+        // Avança os turnos dos efeitos ativos do jogador que acabou de combar e remove os expirados
+        const houveAlteracaoEfeitos = avancarEfeitosAtivosJogador(jogadorQueCombouObj);
+
         // Se a vez voltar para quem abriu o combate, avança 1 Turno completo e reseta os gastos do turno no Firebase
         if (completouCicloTurno) {
             bat.turnoAtual = (bat.turnoAtual || 1) + 1;
@@ -884,7 +977,7 @@ async function handleCombatesCommands(sock, m, text, from) {
                 bat.p2.gastosStmTurno = [];
             }
             await salvarArenaAtiva(from, bat);
-        } else if (houveAlteracaoSuportes) {
+        } else if (houveAlteracaoSuportes || houveAlteracaoEfeitos) {
             await salvarArenaAtiva(from, bat);
         }
 

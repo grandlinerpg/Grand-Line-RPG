@@ -120,6 +120,60 @@ function entradasObjeto(obj) {
     return Object.entries(obj).filter(([, v]) => v && typeof v === 'object');
 }
 
+function obterEfeitosSkill(skill) {
+    const efeitoNode = skill?.efeito ?? skill?.efeitos;
+    if (!efeitoNode) return [];
+
+    let valores = [];
+    if (Array.isArray(efeitoNode)) {
+        valores = efeitoNode;
+    } else if (typeof efeitoNode === 'object') {
+        valores = Object.values(efeitoNode);
+    } else if (typeof efeitoNode === 'string') {
+        valores = [efeitoNode];
+    }
+
+    return valores
+        .map(v => (typeof v === 'object' && v !== null ? (v.nome || v.tipo || '') : v))
+        .map(v => String(v || '').trim())
+        .filter(Boolean);
+}
+
+function buscarEfeitoNoBanco(bancoEfeitos, nomeOuChave) {
+    if (!bancoEfeitos || typeof bancoEfeitos !== 'object') return null;
+    const termo = normalizar(nomeOuChave);
+    if (!termo) return null;
+
+    for (const [chave, efeito] of entradasObjeto(bancoEfeitos)) {
+        if (normalizar(chave) === termo || (efeito.nome && normalizar(efeito.nome) === termo)) {
+            return efeito;
+        }
+    }
+    return null;
+}
+
+function formatarBlocoEfeitosSkill(skill, bancoEfeitos) {
+    const listaEfeitos = obterEfeitosSkill(skill);
+    if (!listaEfeitos.length) return '';
+
+    const linhas = [];
+    const vistos = new Set();
+
+    for (const item of listaEfeitos) {
+        const norm = normalizar(item);
+        if (!norm || vistos.has(norm)) continue;
+        vistos.add(norm);
+
+        const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
+        const emoji = String(dadosEfeito?.emoji || '').trim();
+        const nome = String(dadosEfeito?.nome || item).trim();
+
+        linhas.push(emoji ? `> ${emoji} ${nome}` : `> ${nome}`);
+    }
+
+    return linhas.join('\n');
+}
+
 function buscarHabilidadePorNome(banco, nomeBusca) {
     const termo = normalizar(nomeBusca);
     let encontrada = null;
@@ -364,7 +418,7 @@ function parsearLinhaCombo(linha) {
     };
 }
 
-function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId, acao) {
+function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId, acao, bancoEfeitos = {}) {
     const ehAtk = acao.tipo === 'atk';
     const ehDef = acao.tipo === 'def';
     const ehClash = acao.tipo === 'clash';
@@ -547,6 +601,11 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             });
         }
 
+        const blocoEfeitosSup = formatarBlocoEfeitosSkill(skill, bancoEfeitos);
+        if (blocoEfeitosSup) {
+            legendaSup += `\n\n${blocoEfeitosSup}`;
+        }
+
         return { ok: true, skill, legenda: legendaSup, checarDerrota: true };
     }
 
@@ -713,11 +772,16 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
 
-        const legendaAtk = `*${skillNomeFormatado}*\n\n` +
-                           `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
-                           `${textoResumoSimulado}\n\n` +
-                           `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
-                           `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
+        let legendaAtk = `*${skillNomeFormatado}*\n\n` +
+                         `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
+                         `${textoResumoSimulado}\n\n` +
+                         `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
+                         `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
+
+        const blocoEfeitosAtk = formatarBlocoEfeitosSkill(skill, bancoEfeitos);
+        if (blocoEfeitosAtk) {
+            legendaAtk += `\n\n${blocoEfeitosAtk}`;
+        }
 
         return { ok: true, skill, legenda: legendaAtk, checarDerrota: false };
     }
@@ -937,20 +1001,22 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
-        const [habilidadesRes, playersRes] = await Promise.all([
+        const [habilidadesRes, playersRes, efeitosRes] = await Promise.all([
             axios.get(`${FIREBASE_URL}/habilidades.json`),
-            axios.get(`${FIREBASE_URL}/players.json`)
+            axios.get(`${FIREBASE_URL}/players.json`),
+            axios.get(`${FIREBASE_URL}/efeitos.json`).catch(() => ({ data: {} }))
         ]);
 
         const bancoHabilidades = habilidadesRes.data || {};
         const playersData = playersRes.data || {};
+        const bancoEfeitos = efeitosRes.data || {};
 
         const arenaClone = clonarArena(arenaAtiva);
         const resultados = [];
         let deveChecarDerrota = false;
 
         for (const acao of acoes) {
-            const res = executarAcaoNaArena(arenaClone, bancoHabilidades, playersData, senderId, acao);
+            const res = executarAcaoNaArena(arenaClone, bancoHabilidades, playersData, senderId, acao, bancoEfeitos);
             if (!res.ok) {
                 await sock.sendMessage(from, {
                     text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${res.erro}` : res.erro

@@ -1,54 +1,28 @@
 const axios = require('axios');
-const { FIREBASE_URL, obterJidEfetivo } = require('../index');
-const { obterArenaAtiva, buscarUidPlayer, limparId, salvarArenaAtiva, handleCombatesCommands, calcularEssencias } = require('./combates');
+const { 
+    FIREBASE_URL, 
+    RECOMPENSA_ARENA_SALDO, 
+    RECOMPENSA_ARENA_EXP, 
+    GRUPO_COLISEU, 
+    GRUPOS_ARENA, 
+    obterTemporadaAtual, 
+    obterJidEfetivo 
+} = require('../index');
 
+const CLOUDINARY_BASE = 'https://res.cloudinary.com/djh45admn/image/upload/v1778334616';
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
+const IMAGEM_PADRAO = 'https://res.cloudinary.com/djh45admn/image/upload/v1778336777/Picsart_26-05-07_12-17-03-057_nkedrn.png';
 
-const ATRIBUTOS_RANK = {
-    1: { stm: 2, atk: 2, def: 2 },
-    2: { stm: 4, atk: 4, def: 4 },
-    3: { stm: 8, atk: 8, def: 8 },
-    4: { stm: 15, atk: 10, def: 10 },
-    5: { stm: 20, atk: 15, def: 15 }
-};
+const ORDEM_ATRIBUTOS_PASSIVA = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
 
-const ATRIBUTOS_EQUIPAMENTO_RANK = {
-    1: { atk: 2, def: 2, stm: 2 },
-    2: { atk: 4, def: 4, stm: 4 },
-    3: { atk: 6, def: 6, stm: 6 },
-    4: { atk: 8, def: 8, stm: 8 },
-    5: { atk: 10, def: 10, stm: 10 }
-};
+const batalhas = {};
 
-const MAESTRIA_VALORES = {
-    1: { 1: 2,  2: 5,  3: 10 },
-    2: { 1: 4,  2: 10, 3: 20 },
-    3: { 1: 8,  2: 15, 3: 30 },
-    4: { 1: 10, 2: 20, 3: 40 },
-    5: { 1: 15, 2: 30, 3: 50 }
-};
-
-const ESSENCIAS_RANK = {
-    1: 1,
-    2: 2,
-    3: 3,
-    4: 5,
-    5: 6
-};
-
-const PERCENTUAL_PROPRIEDADE = {
-    cortante: 0.12,
-    perfurante: 0.12,
-    sobrenatural: 0.10,
-    contundente: 0.10
-};
-
-function obterCustoEssencia(rank) {
-    const r = Number(rank) || 1;
-    return ESSENCIAS_RANK[r] || r;
+function limparId(id) {
+    if (!id) return '';
+    return String(id).split('@')[0].split(':')[0].replace(/\D/g, '').trim();
 }
 
-function normalizar(str) {
+function normalizarTexto(str) {
     return String(str || '')
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -57,144 +31,25 @@ function normalizar(str) {
         .trim();
 }
 
-function obterPropriedadesSkill(skill) {
-    const prop = skill?.propriedade;
-    if (!prop) return [];
-    let valores = [];
-    if (Array.isArray(prop)) {
-        valores = prop;
-    } else if (typeof prop === 'object') {
-        valores = Object.values(prop);
-    } else if (typeof prop === 'string') {
-        valores = [prop];
-    }
-    return valores.map(v => normalizar(v)).filter(Boolean);
+function gerarSlugPersonagem(charName) {
+    return (charName || 'default')
+        .toLowerCase()
+        .replaceAll(' ', '-')
+        .replaceAll('.', '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
 }
 
-function obterPercentualResPorPropriedades(props) {
-    if (!props || !props.length) return 0.10;
-    let maior = null;
-    for (const p of props) {
-        if (PERCENTUAL_PROPRIEDADE[p] !== undefined) {
-            if (maior === null || PERCENTUAL_PROPRIEDADE[p] > maior) {
-                maior = PERCENTUAL_PROPRIEDADE[p];
-            }
-        }
+function obterUrlImagemPersonagem(character) {
+    const card = String(character?.card || '').trim();
+    if (card) return card;
+
+    const imagem = String(character?.imagem || '').trim();
+    if (imagem) {
+        if (/^https?:\/\//i.test(imagem)) return imagem;
+        return `${CLOUDINARY_BASE}/${imagem}${/\.[a-z0-9]{3,4}$/i.test(imagem) ? '' : '.png'}`;
     }
-    return maior !== null ? maior : 0.10;
-}
-
-function obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades) {
-    const propsSkill = obterPropriedadesSkill(skill);
-    if (!propsSkill.includes('equipamento')) {
-        return propsSkill;
-    }
-
-    const selecionados = Array.isArray(equipRes?.selecionados) ? equipRes.selecionados : [];
-    const propsFinais = [];
-
-    for (const p of propsSkill) {
-        if (p === 'equipamento') {
-            for (const eq of selecionados) {
-                let propsEq = obterPropriedadesSkill(eq);
-                if (!propsEq.length && bancoHabilidades && eq?.nome) {
-                    const encontrado = buscarHabilidadePorNome(bancoHabilidades, eq.nome);
-                    if (encontrado?.skill) {
-                        propsEq = obterPropriedadesSkill(encontrado.skill);
-                    }
-                }
-                for (const pe of propsEq) {
-                    if (!propsFinais.includes(pe)) propsFinais.push(pe);
-                }
-            }
-        } else if (!propsFinais.includes(p)) {
-            propsFinais.push(p);
-        }
-    }
-
-    return propsFinais;
-}
-
-function entradasObjeto(obj) {
-    if (!obj || typeof obj !== 'object') return [];
-    return Object.entries(obj).filter(([, v]) => v && typeof v === 'object');
-}
-
-function buscarHabilidadePorNome(banco, nomeBusca) {
-    const termo = normalizar(nomeBusca);
-    let encontrada = null;
-    for (const [, subs] of entradasObjeto(banco)) {
-        for (const [, skills] of entradasObjeto(subs)) {
-            for (const [id, skill] of entradasObjeto(skills)) {
-                if (skill.nome && normalizar(skill.nome) === termo) {
-                    return { skill, id };
-                }
-                if (skill.nome && normalizar(skill.nome).includes(termo) && !encontrada) {
-                    encontrada = { skill, id };
-                }
-            }
-        }
-    }
-    return encontrada;
-}
-
-function obterEntradaSkillJogador(jogadorInfo, idSkill, nomeSkill) {
-    const skillsObj = jogadorInfo?.skills || jogadorInfo?.player?.skills;
-    if (!skillsObj || typeof skillsObj !== 'object') return null;
-    if (idSkill && Object.prototype.hasOwnProperty.call(skillsObj, idSkill) && skillsObj[idSkill]) {
-        return skillsObj[idSkill];
-    }
-    const alvo = normalizar(nomeSkill);
-    const encontrada = Object.entries(skillsObj).find(([chave, valor]) => {
-        if (!valor) return false;
-        if (normalizar(chave) === alvo) return true;
-        if (typeof valor === 'string' && normalizar(valor) === alvo) return true;
-        if (typeof valor === 'object' && valor.nome && normalizar(valor.nome) === alvo) return true;
-        return false;
-    });
-    return encontrada ? encontrada[1] : null;
-}
-
-function jogadorPossuiSkill(jogadorInfo, idSkill, nomeSkill) {
-    return Boolean(obterEntradaSkillJogador(jogadorInfo, idSkill, nomeSkill));
-}
-
-function obterLevelSkillJogador(jogadorInfo, idSkill, nomeSkill) {
-    const entrada = obterEntradaSkillJogador(jogadorInfo, idSkill, nomeSkill);
-    const rawLevel = typeof entrada === 'object' && entrada !== null ? entrada.level : 1;
-    const numLevel = Number(rawLevel);
-    if (!Number.isFinite(numLevel) || numLevel < 1) return 1;
-    if (numLevel > 3) return 3;
-    return Math.floor(numLevel);
-}
-
-function obterAtributoBaseSkill(skill, tipo = 'atk', levelSkill = 1) {
-    const rank = Number(skill.rank) || 1;
-    const rankValido = MAESTRIA_VALORES[rank] ? rank : 1;
-    const levelValido = Math.min(3, Math.max(1, Number(levelSkill) || 1));
-    if (tipo === 'atk' || tipo === 'def') {
-        const tabelaRank = MAESTRIA_VALORES[rankValido];
-        return Number(tabelaRank[levelValido]) || 0;
-    }
-    const baseRank = ATRIBUTOS_RANK[rankValido] || {};
-    const attrs = skill.atributos || {};
-    if (attrs[tipo] !== undefined && attrs[tipo] !== null && attrs[tipo] !== '') {
-        return Number(attrs[tipo]) || 0;
-    }
-    return Number(baseRank[tipo]) || 0;
-}
-
-function obterAtributoEquipamento(skill, tipo = 'atk') {
-    const rank = Number(skill?.rank) || 1;
-    const rankValido = ATRIBUTOS_EQUIPAMENTO_RANK[rank] ? rank : 1;
-    const baseRank = ATRIBUTOS_EQUIPAMENTO_RANK[rankValido];
-    const attrs = skill?.atributos || {};
-    const valAttr = Number(attrs[tipo]);
-
-    if (Number.isFinite(valAttr) && valAttr > 0) {
-        return valAttr;
-    }
-    return Number(baseRank[tipo]) || 0;
+    return `${CLOUDINARY_BASE}/${gerarSlugPersonagem(character?.charName)}.png`;
 }
 
 function obterUrlImagemHabilidade(skill) {
@@ -204,799 +59,1059 @@ function obterUrlImagemHabilidade(skill) {
     return `${CLOUDINARY_HABILIDADES}/${img}${/\.[a-z0-9]{3,4}$/i.test(img) ? '' : '.jpg'}`;
 }
 
-async function baixarImagemHabilidade(skill) {
+async function baixarImagemBuffer(url) {
+    const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
+    return Buffer.from(res.data);
+}
+
+async function obterBufferImagemPersonagem(character) {
+    try {
+        return await baixarImagemBuffer(obterUrlImagemPersonagem(character));
+    } catch (e) {
+        try {
+            return await baixarImagemBuffer(IMAGEM_PADRAO);
+        } catch (e2) {
+            return null;
+        }
+    }
+}
+
+async function obterBufferImagemHabilidade(skill) {
     const url = obterUrlImagemHabilidade(skill);
     if (!url) return null;
     try {
-        const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
-        return Buffer.from(res.data);
+        return await baixarImagemBuffer(url);
     } catch (e) {
-        console.error(`[combo] Erro ao baixar imagem da habilidade "${skill.nome}":`, e.message);
+        console.error(`Erro ao baixar imagem da habilidade "${skill?.nome}":`, e.message);
         return null;
     }
 }
 
-function buscarJogadorPorSender(playersData, senderId) {
-    if (!playersData || !senderId) return null;
-    const senderLimpo = limparId(senderId);
-    const uid = Object.keys(playersData).find(u => {
-        const p = playersData[u];
-        if (!p) return false;
-        return (
-            u === senderId ||
-            u === senderLimpo ||
-            limparId(p.number?.LID) === senderLimpo ||
-            limparId(p.number?.n) === senderLimpo
-        );
-    });
-    return uid ? { uid, ...playersData[uid] } : null;
-}
+function buscarUidPlayer(playersData, idBuscado) {
+    if (!playersData || !idBuscado) return null;
+    
+    if (playersData[idBuscado]) return idBuscado;
 
-function registrarGastoStmNoTurno(jogadorArena, nomeSkill, gastoStm) {
-    if (!jogadorArena) return;
-    if (!Array.isArray(jogadorArena.gastosStmTurno)) {
-        jogadorArena.gastosStmTurno = jogadorArena.gastosStmTurno && typeof jogadorArena.gastosStmTurno === 'object'
-            ? Object.values(jogadorArena.gastosStmTurno)
-            : [];
-    }
-    jogadorArena.gastosStmTurno.push({
-        skill: String(nomeSkill || '').trim(),
-        gasto: Number(gastoStm) || 0
+    const idLimpo = limparId(idBuscado);
+
+    return Object.keys(playersData).find(uid => {
+        if (uid === idBuscado || uid === idLimpo) return true;
+
+        const player = playersData[uid];
+        if (!player) return false;
+
+        const numLid = limparId(player.number?.LID);
+        const numN = limparId(player.number?.n);
+
+        return numLid === idLimpo || numN === idLimpo;
     });
 }
 
-function garantirListaEquipamentos(jogadorArena) {
-    if (!jogadorArena) return [];
-    if (!Array.isArray(jogadorArena.equipamentosAtivos)) {
-        jogadorArena.equipamentosAtivos = jogadorArena.equipamentosAtivos && typeof jogadorArena.equipamentosAtivos === 'object'
-            ? Object.values(jogadorArena.equipamentosAtivos)
-            : [];
-    }
-    return jogadorArena.equipamentosAtivos;
+function entradasObjeto(obj) {
+    if (!obj || typeof obj !== 'object') return [];
+    return Object.entries(obj).filter(([, v]) => v && typeof v === 'object');
 }
 
-function garantirListaSuportes(jogadorArena) {
-    if (!jogadorArena) return [];
-    if (!Array.isArray(jogadorArena.suportesAtivos)) {
-        jogadorArena.suportesAtivos = jogadorArena.suportesAtivos && typeof jogadorArena.suportesAtivos === 'object'
-            ? Object.values(jogadorArena.suportesAtivos)
-            : [];
-    }
-    return jogadorArena.suportesAtivos;
+function normalizarChaveAtributo(chave) {
+    const k = normalizarTexto(chave);
+    if (['for', 'str', 'forca'].includes(k)) return 'str';
+    if (['res', 'resistencia'].includes(k)) return 'res';
+    if (['dex', 'destreza'].includes(k)) return 'dex';
+    if (['agi', 'agilidade'].includes(k)) return 'agi';
+    if (['stm', 'sta', 'stamina'].includes(k)) return 'sta';
+    if (['hp', 'vida'].includes(k)) return 'hp';
+    return null;
 }
 
-function obterRequisitosEquipamento(skill) {
-    const eqNode = skill?.equipamento;
-    if (!eqNode || typeof eqNode !== 'object') return [];
-
-    const requisitos = [];
-    for (const [tipoRaw, qtdRaw] of Object.entries(eqNode)) {
-        const tipoNorm = normalizar(tipoRaw);
-        const qtd = Number(qtdRaw);
-        if (tipoNorm && Number.isFinite(qtd) && qtd > 0) {
-            requisitos.push({
-                tipoOriginal: String(tipoRaw).trim(),
-                tipoNorm,
-                quantidade: Math.floor(qtd)
-            });
-        }
-    }
-    return requisitos;
-}
-
-function resolverEquipamentoSkill(skill, jogadorArena, atributo = 'atk') {
-    const requisitos = obterRequisitosEquipamento(skill);
-    if (!requisitos.length) {
-        return { valido: true, valores: [], soma: 0, selecionados: [] };
-    }
-
-    const equipamentosAtivos = garantirListaEquipamentos(jogadorArena);
-    const obterValorEq = (eq) => {
-        if (atributo === 'def') {
-            return Number(eq?.defBase ?? eq?.atkBase) || 0;
-        }
-        return Number(eq?.atkBase) || 0;
+function obterRotuloAtributo(chaveNormalizada) {
+    const mapa = {
+        str: 'For',
+        res: 'Res',
+        dex: 'Dex',
+        agi: 'Agi',
+        sta: 'Stm',
+        hp: 'HP'
     };
+    return mapa[chaveNormalizada] || chaveNormalizada;
+}
 
-    let melhorOpcao = null;
+function listarSkillsPassivasJogador(playerInfo, bancoHabilidades) {
+    const skillsObj = playerInfo?.skills || playerInfo?.player?.skills;
+    if (!skillsObj || typeof skillsObj !== 'object' || !bancoHabilidades || typeof bancoHabilidades !== 'object') {
+        return [];
+    }
 
-    for (const req of requisitos) {
-        const compativeis = equipamentosAtivos
-            .filter(eq => eq && normalizar(eq.tipo) === req.tipoNorm)
-            .sort((a, b) => obterValorEq(b) - obterValorEq(a));
+    const idsPossuidos = new Set();
+    const nomesPossuidos = new Set();
 
-        if (compativeis.length >= req.quantidade) {
-            const selecionados = compativeis.slice(0, req.quantidade);
-            const valores = selecionados.map(obterValorEq);
-            const soma = valores.reduce((acc, val) => acc + val, 0);
+    for (const [chave, valor] of Object.entries(skillsObj)) {
+        if (!valor) continue;
+        idsPossuidos.add(chave);
+        nomesPossuidos.add(normalizarTexto(chave));
+        if (typeof valor === 'string') {
+            nomesPossuidos.add(normalizarTexto(valor));
+        } else if (typeof valor === 'object' && valor.nome) {
+            nomesPossuidos.add(normalizarTexto(valor.nome));
+        }
+    }
 
-            if (!melhorOpcao || soma > melhorOpcao.soma) {
-                melhorOpcao = { valido: true, valores, soma, selecionados };
+    const passivas = [];
+    const jaAdicionadas = new Set();
+
+    for (const [, subs] of entradasObjeto(bancoHabilidades)) {
+        for (const [, skills] of entradasObjeto(subs)) {
+            for (const [id, skill] of entradasObjeto(skills)) {
+                const categoria = normalizarTexto(skill.categoria);
+                if (categoria !== 'passiva') continue;
+
+                const nomeNorm = normalizarTexto(skill.nome);
+                const possui = idsPossuidos.has(id) || (nomeNorm && nomesPossuidos.has(nomeNorm));
+
+                if (possui && !jaAdicionadas.has(id)) {
+                    jaAdicionadas.add(id);
+                    passivas.push({ id, skill });
+                }
             }
         }
     }
 
-    if (melhorOpcao) {
-        return melhorOpcao;
-    }
-
-    return { valido: false, requisitos };
+    return passivas;
 }
 
-function formatarErroEquipamento(nomeSkill, requisitos) {
-    if (requisitos.length === 1) {
-        const req = requisitos[0];
-        return `❌ A habilidade *${nomeSkill}* exige *${req.quantidade}x ${req.tipoOriginal}* equipado(a)!`;
+function aplicarPassivasNoJogador(playerInfo, arenaPlayer, bancoHabilidades) {
+    const statsBase = playerInfo?.player?.stats || playerInfo?.stats || {};
+
+    arenaPlayer.str = Number(arenaPlayer.str ?? statsBase.str ?? 0);
+    arenaPlayer.res = Number(arenaPlayer.res ?? statsBase.res ?? 0);
+    arenaPlayer.dex = Number(arenaPlayer.dex ?? statsBase.dex ?? 0);
+    arenaPlayer.agi = Number(arenaPlayer.agi ?? statsBase.agi ?? 0);
+    arenaPlayer.sta = Number(arenaPlayer.sta ?? statsBase.sta ?? statsBase.stm ?? 100);
+    arenaPlayer.hp = Number(arenaPlayer.hp ?? statsBase.hp ?? 100);
+
+    const passivas = listarSkillsPassivasJogador(playerInfo, bancoHabilidades);
+    const cardsPassivas = [];
+
+    for (const { skill } of passivas) {
+        const linhasAtributos = [];
+        const attrsSkill = skill.atributos;
+
+        if (attrsSkill && typeof attrsSkill === 'object') {
+            const modsPorChave = {};
+            for (const [chaveRaw, valorRaw] of Object.entries(attrsSkill)) {
+                const chaveNorm = normalizarChaveAtributo(chaveRaw);
+                if (!chaveNorm) continue;
+
+                const mod = Number(valorRaw);
+                if (!Number.isFinite(mod) || mod === 0) continue;
+
+                modsPorChave[chaveNorm] = (modsPorChave[chaveNorm] || 0) + mod;
+            }
+
+            for (const chaveNorm of ORDEM_ATRIBUTOS_PASSIVA) {
+                const mod = modsPorChave[chaveNorm];
+                if (!mod) continue;
+
+                const valorAntes = Number(arenaPlayer[chaveNorm]) || 0;
+                const valorDepois = valorAntes + mod;
+                arenaPlayer[chaveNorm] = valorDepois;
+
+                const sinal = mod > 0 ? '+' : '-';
+                const absMod = Math.abs(mod);
+                const rotulo = obterRotuloAtributo(chaveNorm);
+
+                linhasAtributos.push(`> ${rotulo}: ${valorAntes} ${sinal} ${absMod} = ${valorDepois}`);
+            }
+        }
+
+        cardsPassivas.push({
+            skill,
+            linhasAtributos
+        });
     }
-    const listaTexto = requisitos
-        .map(r => `*${r.quantidade}x ${r.tipoOriginal}*`)
-        .join(' ou ');
-    return `❌ A habilidade *${nomeSkill}* exige um dos seguintes equipamentos empunhados: ${listaTexto}!`;
+
+    return cardsPassivas;
 }
 
-async function checarDerrotaPorStatus(sock, m, from, jogadorPerdedorObj) {
-    const hp = Number(jogadorPerdedorObj.hp) ?? 100;
-    const stm = Number(jogadorPerdedorObj.sta) ?? 100;
-    if (hp <= 0 || stm <= 0) {
-        await handleCombatesCommands(sock, m, '!win', from);
+async function enviarCardPassivaArena(sock, from, itemPassiva) {
+    try {
+        const { skill, linhasAtributos } = itemPassiva;
+        const nomeFormatado = String(skill?.nome || 'PASSIVA').toUpperCase();
+        const descricao = String(skill?.description || skill?.descricao || '').trim();
+
+        let caption = `*${nomeFormatado}*`;
+        if (descricao) {
+            caption += `\n\n${descricao}`;
+        }
+        if (linhasAtributos && linhasAtributos.length > 0) {
+            caption += `\n\n${linhasAtributos.join('\n')}`;
+        }
+
+        const imagemBuffer = await obterBufferImagemHabilidade(skill);
+
+        if (imagemBuffer) {
+            await sock.sendMessage(from, { image: imagemBuffer, caption });
+        } else {
+            await sock.sendMessage(from, { text: caption });
+        }
+    } catch (e) {
+        console.error('Erro ao enviar card de passiva:', e.message);
+    }
+}
+
+function limparTimersBatalha(bat) {
+    if (!bat) return;
+    if (bat.timerApresentacao) clearTimeout(bat.timerApresentacao);
+    if (bat.timerTurno) clearTimeout(bat.timerTurno);
+    bat.timerApresentacao = null;
+    bat.timerTurno = null;
+}
+
+function obterHorarioTermino(minutosAdicionais = 30) {
+    const agora = new Date();
+    const horarioTermino = new Date(agora.getTime() + (minutosAdicionais * 60 * 1000) - (3 * 60 * 60 * 1000));
+    const horas = String(horarioTermino.getUTCHours()).padStart(2, '0');
+    const minutos = String(horarioTermino.getUTCMinutes()).padStart(2, '0');
+    return `${horas}:${minutos}`;
+}
+
+function calcularEssencias(turno) {
+    const ess = (Number(turno) || 1) + 3;
+    return Math.min(10, ess);
+}
+
+function normalizarGastosJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.gastosStmTurno;
+    if (!raw) {
+        playerObj.gastosStmTurno = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.skill)
+        .map(item => ({
+            skill: String(item.skill).trim(),
+            gasto: Number(item.gasto) || 0
+        }));
+    playerObj.gastosStmTurno = normalizada;
+    return normalizada;
+}
+
+function normalizarEquipamentosJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.equipamentosAtivos;
+    if (!raw) {
+        playerObj.equipamentosAtivos = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.nome)
+        .map(item => ({
+            id: item.id || '',
+            nome: String(item.nome).trim(),
+            modo: normalizarTexto(item.modo || item.tipo),
+            tipo: normalizarTexto(item.tipo),
+            atkBase: Number(item.atkBase) || 0,
+            defBase: Number(item.defBase ?? item.atkBase) || 0,
+            description: String(item.description || '').trim(),
+            img: String(item.img || '').trim(),
+            turnoEquipado: Number(item.turnoEquipado) || 1
+        }));
+    playerObj.equipamentosAtivos = normalizada;
+    return normalizada;
+}
+
+function normalizarSuportesJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.suportesAtivos;
+    if (!raw) {
+        playerObj.suportesAtivos = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.nome)
+        .map(item => ({
+            id: item.id || '',
+            nome: String(item.nome).trim(),
+            img: String(item.img || '').trim(),
+            duracao: Number(item.duracao) || 0,
+            turnoAtivado: Number(item.turnoAtivado) || 1
+        }))
+        .filter(item => item.duracao >= 1);
+    playerObj.suportesAtivos = normalizada;
+    return normalizada;
+}
+
+function normalizarArenaDados(arenaObj) {
+    if (!arenaObj || typeof arenaObj !== 'object') return arenaObj;
+    if (arenaObj.p1) {
+        normalizarGastosJogador(arenaObj.p1);
+        normalizarEquipamentosJogador(arenaObj.p1);
+        normalizarSuportesJogador(arenaObj.p1);
+    }
+    if (arenaObj.p2) {
+        normalizarGastosJogador(arenaObj.p2);
+        normalizarEquipamentosJogador(arenaObj.p2);
+        normalizarSuportesJogador(arenaObj.p2);
+    }
+    return arenaObj;
+}
+
+async function enviarSuportesAtivosJogador(sock, from, arenaPlayer, turnoAtual = 1) {
+    const suportes = normalizarSuportesJogador(arenaPlayer);
+    if (!suportes.length) return false;
+
+    const turnoNum = Number(turnoAtual) || 1;
+    const suportesRestantes = [];
+    let houveAlteracao = false;
+
+    for (const sup of suportes) {
+        const turnoAtivado = Number(sup.turnoAtivado) || 1;
+        const duracao = Number(sup.duracao) || 0;
+        const turnoSkill = (turnoNum - turnoAtivado) + 1;
+
+        if (turnoSkill > duracao) {
+            houveAlteracao = true;
+            continue;
+        }
+
+        if (turnoAtivado !== turnoNum && turnoSkill >= 1 && turnoSkill <= duracao) {
+            try {
+                const nomeFormatado = String(sup.nome).toUpperCase();
+                const caption = `*${nomeFormatado}*\n\n> Turno ${turnoSkill}/${duracao}`;
+
+                const imagemBuffer = await obterBufferImagemHabilidade(sup);
+                if (imagemBuffer) {
+                    await sock.sendMessage(from, { image: imagemBuffer, caption });
+                } else {
+                    await sock.sendMessage(from, { text: caption });
+                }
+            } catch (e) {
+                console.error(`Erro ao enviar skill ativa "${sup?.nome}":`, e.message);
+            }
+        }
+
+        if (turnoSkill < duracao) {
+            suportesRestantes.push(sup);
+        } else {
+            houveAlteracao = true;
+        }
+    }
+
+    if (houveAlteracao) {
+        arenaPlayer.suportesAtivos = suportesRestantes;
+    }
+
+    return houveAlteracao;
+}
+
+async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer, turnoAtual = null) {
+    const equipamentos = normalizarEquipamentosJogador(arenaPlayer);
+    if (!equipamentos.length) return;
+
+    const forAtual = Number(arenaPlayer?.str) || 0;
+
+    for (const eq of equipamentos) {
+        if (turnoAtual !== null && Number(eq.turnoEquipado) === Number(turnoAtual)) {
+            continue;
+        }
+
+        try {
+            const nomeFormatado = String(eq.nome).toUpperCase();
+            let caption = '';
+
+            if (eq.modo === 'ofensivo') {
+                const ataqueTotal = (Number(eq.atkBase) || 0) + forAtual;
+                caption = `*${nomeFormatado}*\n\n> Atk: ${eq.atkBase} + ${forAtual} (For) = ${ataqueTotal}`;
+            } else if (eq.modo === 'suporte') {
+                caption = `*${nomeFormatado}*\n\nEquipado.`;
+            } else {
+                continue;
+            }
+
+            const imagemBuffer = await obterBufferImagemHabilidade(eq);
+            if (imagemBuffer) {
+                await sock.sendMessage(from, { image: imagemBuffer, caption });
+            } else {
+                await sock.sendMessage(from, { text: caption });
+            }
+        } catch (e) {
+            console.error(`Erro ao enviar equipamento ativo "${eq?.nome}":`, e.message);
+        }
+    }
+}
+
+function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
+    limparTimersBatalha(batalhas[grupoJid]);
+
+    const essenciasIniciais = calcularEssencias(1);
+
+    const novaBatalha = {
+        grupoJid,
+        tipo,
+        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [] },
+        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [] },
+        fase: 'apresentacao',
+        jogadorVez: 1,
+        turnoAtual: 1,
+        sock
+    };
+
+    novaBatalha.timerApresentacao = setTimeout(async () => {
+        if (batalhas[grupoJid] && batalhas[grupoJid].fase === 'apresentacao') {
+            await comecarCombateDeFato(grupoJid, sock);
+        }
+    }, 5 * 60 * 1000);
+
+    batalhas[grupoJid] = novaBatalha;
+    return novaBatalha;
+}
+
+async function comecarCombateDeFato(grupoJid, sock) {
+    const bat = batalhas[grupoJid];
+    if (!bat) return;
+
+    if (bat.timerApresentacao) clearTimeout(bat.timerApresentacao);
+    bat.timerApresentacao = null;
+
+    const socketParaEnviar = sock || bat.sock;
+
+    let playersData = {};
+    let bancoHabilidades = {};
+    try {
+        const [playersRes, habilidadesRes] = await Promise.all([
+            axios.get(`${FIREBASE_URL}/players.json`),
+            axios.get(`${FIREBASE_URL}/habilidades.json`)
+        ]);
+        playersData = playersRes.data || {};
+        bancoHabilidades = habilidadesRes.data || {};
+    } catch (e) {
+        console.error('Erro ao buscar dados dos players/habilidades para inicio do combate:', e.message);
+    }
+
+    const uidP1 = bat.p1.uid || buscarUidPlayer(playersData, bat.p1.numero || bat.p1.lid);
+    const uidP2 = bat.p2.uid || buscarUidPlayer(playersData, bat.p2.numero || bat.p2.lid);
+
+    if (uidP1) bat.p1.uid = uidP1;
+    if (uidP2) bat.p2.uid = uidP2;
+
+    const p1Info = uidP1 ? playersData[uidP1] : null;
+    const p2Info = uidP2 ? playersData[uidP2] : null;
+
+    const essenciasTurno1 = calcularEssencias(1);
+    bat.turnoAtual = 1;
+    bat.p1.essencias = essenciasTurno1;
+    bat.p2.essencias = essenciasTurno1;
+    bat.p1.gastosStmTurno = [];
+    bat.p2.gastosStmTurno = [];
+    bat.p1.equipamentosAtivos = [];
+    bat.p2.equipamentosAtivos = [];
+    bat.p1.suportesAtivos = [];
+    bat.p2.suportesAtivos = [];
+
+    const cardsPassivasP1 = p1Info ? aplicarPassivasNoJogador(p1Info, bat.p1, bancoHabilidades) : [];
+    const cardsPassivasP2 = p2Info ? aplicarPassivasNoJogador(p2Info, bat.p2, bancoHabilidades) : [];
+
+    const agiDexP1 = (Number(bat.p1.agi) || 0) + (Number(bat.p1.dex) || 0);
+    const agiDexP2 = (Number(bat.p2.agi) || 0) + (Number(bat.p2.dex) || 0);
+
+    let primeiroEscolhido = 1;
+    let textoDetalheIniciativa = '';
+
+    if (agiDexP1 > agiDexP2) {
+        primeiroEscolhido = 1;
+        textoDetalheIniciativa = `⚡ *${bat.p1.nome}* possui a maior soma de Agi + Dex (${agiDexP1} contra ${agiDexP2}) e começa atacando!`;
+    } else if (agiDexP2 > agiDexP1) {
+        primeiroEscolhido = 2;
+        textoDetalheIniciativa = `⚡ *${bat.p2.nome}* possui a maior soma de Agi + Dex (${agiDexP2} contra ${agiDexP1}) e começa atacando!`;
+    } else {
+        primeiroEscolhido = Math.random() < 0.5 ? 1 : 2;
+        const nomeSorteado = primeiroEscolhido === 1 ? bat.p1.nome : bat.p2.nome;
+        textoDetalheIniciativa = `⚖️ Houve um empate na soma de Agi + Dex (${agiDexP1} x ${agiDexP2}). No sorteio, *${nomeSorteado}* tirou a sorte e começa!`;
+    }
+
+    bat.fase = 'em_combate';
+    bat.jogadorVez = primeiroEscolhido;
+    bat.primeiroDoCombate = primeiroEscolhido;
+
+    if (socketParaEnviar) {
+        if (p1Info) {
+            await enviarCardApresentacaoArena(socketParaEnviar, grupoJid, p1Info, bat.p1);
+            for (const passivaItem of cardsPassivasP1) {
+                await enviarCardPassivaArena(socketParaEnviar, grupoJid, passivaItem);
+            }
+        }
+        if (p2Info) {
+            await enviarCardApresentacaoArena(socketParaEnviar, grupoJid, p2Info, bat.p2);
+            for (const passivaItem of cardsPassivasP2) {
+                await enviarCardPassivaArena(socketParaEnviar, grupoJid, passivaItem);
+            }
+        }
+
+        await socketParaEnviar.sendMessage(grupoJid, { text: textoDetalheIniciativa });
+    }
+
+    const horarioFim = obterHorarioTermino(30);
+    const jogadorVezNome = bat.jogadorVez === 1 ? (bat.p1?.nome || 'Jogador 1') : (bat.p2?.nome || 'Jogador 2');
+    const jogadorVezObj = bat.jogadorVez === 1 ? bat.p1 : bat.p2;
+
+    const msg = `🔄 *TURNO ${bat.turnoAtual}* 🔄\n\n` +
+                `VEZ DE *${jogadorVezNome.toUpperCase()}*\n\n` +
+                `> Essências: ${jogadorVezObj.essencias}\n` +
+                `> Término: ${horarioFim} (UTC-3)`;
+
+    if (socketParaEnviar) {
+        await socketParaEnviar.sendMessage(grupoJid, { text: msg });
+    }
+
+    iniciarTimerTurnoMaximo(grupoJid, socketParaEnviar);
+    await salvarArenaAtiva(grupoJid, bat);
+}
+
+function iniciarTimerTurnoMaximo(grupoJid, sock) {
+    const bat = batalhas[grupoJid];
+    if (!bat) return;
+
+    if (bat.timerTurno) clearTimeout(bat.timerTurno);
+
+    bat.timerTurno = setTimeout(async () => {
+        const b = batalhas[grupoJid];
+        if (b && b.fase === 'em_combate') {
+            const socketParaEnviar = sock || b.sock;
+            const perdedor = b.jogadorVez === 1 ? b.p1 : b.p2;
+            const vencedor = b.jogadorVez === 1 ? b.p2 : b.p1;
+
+            if (socketParaEnviar) {
+                await socketParaEnviar.sendMessage(grupoJid, {
+                    text: `⏰ *TEMPO ESGOTADO!* O jogador *${perdedor?.nome}* excedeu o limite de 30 minutos do turno.\n\n🏆 Vitória concedida a *${vencedor?.nome}*!`
+                });
+            }
+
+            limparTimersBatalha(b);
+            await resetarArenaAguardando(grupoJid, b);
+        }
+    }, 30 * 60 * 1000);
+}
+
+async function obterArenaAtiva(grupoJid) {
+    const chaveGrupo = grupoJid.replace('@g.us', '');
+    try {
+        const res = await axios.get(`${FIREBASE_URL}/arenas_ativas/${chaveGrupo}.json`);
+        if (res.data) {
+            const dadosFirebase = { ...res.data };
+            if (!Object.prototype.hasOwnProperty.call(dadosFirebase, 'p1')) {
+                dadosFirebase.p1 = batalhas[grupoJid]?.p1 || {};
+            }
+            if (!Object.prototype.hasOwnProperty.call(dadosFirebase, 'p2')) {
+                dadosFirebase.p2 = batalhas[grupoJid]?.p2 || {};
+            }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'gastosStmTurno')) {
+                dadosFirebase.p1.gastosStmTurno = batalhas[grupoJid]?.p1?.gastosStmTurno || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'gastosStmTurno')) {
+                dadosFirebase.p2.gastosStmTurno = batalhas[grupoJid]?.p2?.gastosStmTurno || [];
+            }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'equipamentosAtivos')) {
+                dadosFirebase.p1.equipamentosAtivos = batalhas[grupoJid]?.p1?.equipamentosAtivos || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'equipamentosAtivos')) {
+                dadosFirebase.p2.equipamentosAtivos = batalhas[grupoJid]?.p2?.equipamentosAtivos || [];
+            }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'suportesAtivos')) {
+                dadosFirebase.p1.suportesAtivos = batalhas[grupoJid]?.p1?.suportesAtivos || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'suportesAtivos')) {
+                dadosFirebase.p2.suportesAtivos = batalhas[grupoJid]?.p2?.suportesAtivos || [];
+            }
+            batalhas[grupoJid] = normalizarArenaDados({ ...(batalhas[grupoJid] || {}), ...dadosFirebase });
+            return batalhas[grupoJid];
+        }
+        return batalhas[grupoJid] ? normalizarArenaDados(batalhas[grupoJid]) : null;
+    } catch (e) {
+        return batalhas[grupoJid] ? normalizarArenaDados(batalhas[grupoJid]) : null;
+    }
+}
+
+async function salvarArenaAtiva(grupoJid, dadosBatalha) {
+    const chaveGrupo = grupoJid.replace('@g.us', '');
+    normalizarArenaDados(dadosBatalha);
+    batalhas[grupoJid] = dadosBatalha;
+    
+    const dadosParaSalvar = { ...dadosBatalha };
+    delete dadosParaSalvar.sock;
+    delete dadosParaSalvar.timerApresentacao;
+    delete dadosParaSalvar.timerTurno;
+
+    try {
+        await axios.put(`${FIREBASE_URL}/arenas_ativas/${chaveGrupo}.json`, dadosParaSalvar);
+    } catch (e) {
+        console.error('Erro ao salvar arena no Firebase:', e.message);
+    }
+}
+
+async function resetarArenaAguardando(grupoJid, batAtual) {
+    const indexArena = GRUPOS_ARENA.indexOf(grupoJid) + 1;
+    const arenaReset = {
+        numeroArena: batAtual?.numeroArena || (indexArena > 0 ? indexArena : 1),
+        nomeArena: batAtual?.nomeArena || `Arena ${indexArena > 0 ? indexArena : 1}`,
+        fase: "aguardando",
+        grupoJid: grupoJid,
+        jogadorVez: 1,
+        tipo: "PVP",
+        turnoAtual: 0
+    };
+    await salvarArenaAtiva(grupoJid, arenaReset);
+}
+
+function formatarListaGastosStm(arenaPlayer) {
+    const itens = normalizarGastosJogador(arenaPlayer);
+    const linhas = itens.map(item => `-${Number(item.gasto) || 0} Stm ${String(item.skill).trim()}`);
+
+    if (!linhas.length) return '';
+    return `\n\n${linhas.join('\n')}`;
+}
+
+async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) {
+    try {
+        if (!playerInfo) return;
+
+        const character = playerInfo.character || {};
+        const stats = playerInfo.stats || {};
+
+        const charName = (character.charName || playerInfo.nome || 'Lutador').toUpperCase();
+
+        const str = arenaPlayer?.str ?? stats.str ?? 0;
+        const res = arenaPlayer?.res ?? stats.res ?? 0;
+        const dex = arenaPlayer?.dex ?? stats.dex ?? 0;
+        const agi = arenaPlayer?.agi ?? stats.agi ?? 0;
+        const sta = arenaPlayer?.sta ?? stats.sta ?? stats.stm ?? 0;
+        const hp = arenaPlayer?.hp ?? stats.hp ?? 0;
+
+        let caption = `*${charName}*\n\n` +
+                      `> For: ${str} | Res: ${res}\n` +
+                      `> Dex: ${dex} | Agi: ${agi}\n` +
+                      `> Stm: ${sta} | HP: ${hp}`;
+
+        caption += formatarListaGastosStm(arenaPlayer);
+
+        const imagemBuffer = await obterBufferImagemPersonagem(character);
+
+        if (imagemBuffer) {
+            await sock.sendMessage(from, { image: imagemBuffer, caption: caption });
+        } else {
+            await sock.sendMessage(from, { text: caption });
+        }
+    } catch (e) {
+        console.error('Erro ao enviar card de apresentação:', e.message);
+    }
+}
+
+async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
+    const arenaAtiva = await obterArenaAtiva(from);
+
+    const essenciasIniciais = calcularEssencias(1);
+    const p1 = { 
+        lid: desafio.desafianteLid || desafio.p1Lid, 
+        numero: desafio.desafianteNum || desafio.p1Num, 
+        nome: desafio.desafianteNome || desafio.p1Nome,
+        uid: desafio.desafianteUid || desafio.p1Uid,
+        cooldowns: {},
+        essencias: essenciasIniciais,
+        gastosStmTurno: [],
+        equipamentosAtivos: [],
+        suportesAtivos: []
+    };
+    const p2 = { 
+        lid: desafio.desafiadoLid || desafio.p2Lid, 
+        numero: desafio.desafiadoNum || desafio.p2Num, 
+        nome: desafio.desafiadoNome || desafio.p2Nome,
+        uid: desafio.desafiadoUid || desafio.p2Uid,
+        cooldowns: {},
+        essencias: essenciasIniciais,
+        gastosStmTurno: [],
+        equipamentosAtivos: [],
+        suportesAtivos: []
+    };
+
+    const indexArena = GRUPOS_ARENA.indexOf(from) + 1;
+    const nomeArena = tipo === 'COLISEU' 
+        ? 'COLISEU' 
+        : (arenaAtiva?.nomeArena || (indexArena > 0 ? `ARENA ${indexArena}` : 'ARENA'));
+
+    const dadosBatalha = {
+        ...(arenaAtiva || {}),
+        ...iniciarEstruturaBatalha(from, p1, p2, tipo, sock),
+        fase: 'apresentacao',
+        numeroArena: arenaAtiva?.numeroArena || indexArena,
+        nomeArena: nomeArena
+    };
+
+    await salvarArenaAtiva(from, dadosBatalha);
+
+    const msgInicio = tipo === 'COLISEU'
+        ? `⚔️ COMBATE INICIADO NO COLISEU! ⚔️\n\n${p1.nome}\n———VS———\n${p2.nome}\n\nApresentem os vossos cards em 5 minutos ou digitem !iniciar.`
+        : tipo === 'ATIVIDADE'
+            ? `⚔️ *COMBATE DE ATIVIDADE NA ${nomeArena.toUpperCase()}!* ⚔️\n\n${p1.nome} (${p1.faccao || ''})\n———VS———\n${p2.nome} (${p2.faccao || ''})\n\nApresentem seus cards em *5 minutos* ou digitem *!iniciar*.`
+            : `⚔️ *COMBATE INICIADO NA ${nomeArena.toUpperCase()}!* ⚔️\n\n${p1.nome}\n———VS———\n${p2.nome}\n\nApresentem os vossos cards em *5 minutos* ou digitem *!iniciar*.`;
+
+    await sock.sendMessage(from, { text: msgInicio });
+
+    return true;
+}
+
+async function handleCombatesCommands(sock, m, text, from) {
+    if (text.startsWith('!amistoso')) {
+        const mentionedJid = m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+        if (!mentionedJid) {
+            return await sock.sendMessage(from, { text: '❌ Mencione um jogador! Ex: !amistoso @Jogador' }, { quoted: m });
+        }
+
+        const batAtual = await obterArenaAtiva(from);
+        if (batAtual && batAtual.fase && batAtual.fase !== 'aguardando') {
+            return await sock.sendMessage(from, { text: '⚠️ Já existe um combate em andamento neste grupo!' }, { quoted: m });
+        }
+
+        const senderId = obterJidEfetivo(m, from);
+        const senderLimpo = limparId(senderId);
+        const targetLimpo = limparId(mentionedJid);
+
+        if (senderLimpo === targetLimpo) {
+            return await sock.sendMessage(from, { text: '❌ Você não pode iniciar um amistoso contra si mesmo!' }, { quoted: m });
+        }
+
+        let playersData = {};
+        try {
+            const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
+            playersData = playersRes.data || {};
+        } catch (e) {
+            console.error('Erro ao buscar players no !amistoso:', e.message);
+        }
+
+        const uid1 = buscarUidPlayer(playersData, senderId);
+        const uid2 = buscarUidPlayer(playersData, mentionedJid);
+
+        const p1Data = uid1 ? playersData[uid1] : null;
+        const p2Data = uid2 ? playersData[uid2] : null;
+
+        const desafio = {
+            desafianteLid: p1Data?.number?.LID || senderId,
+            desafianteNum: p1Data?.number?.n || senderLimpo,
+            desafianteNome: p1Data?.character?.charName || p1Data?.nome || m.pushName || senderLimpo,
+            desafianteUid: uid1 || null,
+            desafiadoLid: p2Data?.number?.LID || mentionedJid,
+            desafiadoNum: p2Data?.number?.n || targetLimpo,
+            desafiadoNome: p2Data?.character?.charName || p2Data?.nome || targetLimpo,
+            desafiadoUid: uid2 || null
+        };
+
+        await iniciarCombateAposAceitar(sock, from, desafio, 'AMISTOSO');
         return true;
     }
+
+    if (text === '!iniciar') {
+        const bat = await obterArenaAtiva(from);
+        if (!bat) {
+            return await sock.sendMessage(from, { text: '❌ Nenhuma arena ativa neste grupo para iniciar.' }, { quoted: m });
+        }
+
+        if (bat.fase === 'apresentacao' || bat.fase === 'aguardando' || !bat.fase) {
+            await comecarCombateDeFato(from, sock);
+            return true;
+        } else if (bat.fase === 'em_combate') {
+            return await sock.sendMessage(from, { text: '⚠️ O combate já está em andamento!' }, { quoted: m });
+        }
+        return true;
+    }
+
+    if (text === '!prox') {
+        const bat = await obterArenaAtiva(from);
+        if (!bat || bat.fase !== 'em_combate') return true;
+
+        const vezAnterior = bat.jogadorVez;
+        const jogadorQueCombouObj = bat[`p${vezAnterior}`];
+
+        // Troca de jogador
+        if (bat.jogadorVez === 1) {
+            bat.jogadorVez = 2;
+        } else {
+            bat.jogadorVez = 1;
+        }
+
+        const completouCicloTurno = bat.jogadorVez === (bat.primeiroDoCombate || 1);
+
+        // Decrementa cooldowns do jogador que VAI JOGAR AGORA
+        const proximoJogadorObj = bat[`p${bat.jogadorVez}`];
+        if (proximoJogadorObj && proximoJogadorObj.cooldowns) {
+            for (const skillNomeId of Object.keys(proximoJogadorObj.cooldowns)) {
+                proximoJogadorObj.cooldowns[skillNomeId] -= 1;
+                if (proximoJogadorObj.cooldowns[skillNomeId] <= 0) {
+                    delete proximoJogadorObj.cooldowns[skillNomeId];
+                }
+            }
+        }
+
+        await salvarArenaAtiva(from, bat);
+
+        // 1. Envia as skills de suporte/suplementar ativas, depois os equipamentos ativos e por fim o Card do jogador que combou
+        let houveAlteracaoSuportes = false;
+        try {
+            const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
+            const playersData = playersRes.data || {};
+            const uidCombou = jogadorQueCombouObj?.uid || buscarUidPlayer(playersData, jogadorQueCombouObj?.numero || jogadorQueCombouObj?.lid);
+
+            houveAlteracaoSuportes = await enviarSuportesAtivosJogador(sock, from, jogadorQueCombouObj, bat.turnoAtual);
+            await enviarEquipamentosAtivosJogador(sock, from, jogadorQueCombouObj, bat.turnoAtual);
+
+            if (uidCombou && playersData[uidCombou]) {
+                await enviarCardApresentacaoArena(sock, from, playersData[uidCombou], jogadorQueCombouObj);
+            }
+        } catch (e) {
+            console.error('Erro ao buscar dados do jogador que combou no !prox:', e.message);
+        }
+
+        // Se a vez voltar para quem abriu o combate, avança 1 Turno completo e reseta os gastos do turno no Firebase
+        if (completouCicloTurno) {
+            bat.turnoAtual = (bat.turnoAtual || 1) + 1;
+            const novasEssencias = calcularEssencias(bat.turnoAtual);
+            if (bat.p1) {
+                bat.p1.essencias = novasEssencias;
+                bat.p1.gastosStmTurno = [];
+            }
+            if (bat.p2) {
+                bat.p2.essencias = novasEssencias;
+                bat.p2.gastosStmTurno = [];
+            }
+            await salvarArenaAtiva(from, bat);
+        } else if (houveAlteracaoSuportes) {
+            await salvarArenaAtiva(from, bat);
+        }
+
+        // 2. Envia a mensagem do novo turno com as essências individuais atualizadas
+        const nomeDoVez = proximoJogadorObj?.nome || `Jogador ${bat.jogadorVez}`;
+        const horarioFim = obterHorarioTermino(30);
+        const essenciasAtuais = proximoJogadorObj?.essencias ?? calcularEssencias(bat.turnoAtual);
+
+        const msgNovoTurno = `🔄 *TURNO ${bat.turnoAtual}* 🔄\n\nVEZ DE *${nomeDoVez.toUpperCase()}*\n\n> Essências: ${essenciasAtuais}\n> Término: ${horarioFim} (UTC-3)`;
+        await sock.sendMessage(from, { text: msgNovoTurno });
+
+        // 3. Envia a Cooldown List do jogador que VAI JOGAR AGORA por último
+        let cdTexto = '⏳ *COOLDOWN LIST* ⏳\n\n';
+        const cdsProximo = proximoJogadorObj?.cooldowns || {};
+        const skillsComCd = Object.entries(cdsProximo);
+
+        if (skillsComCd.length === 0) {
+            cdTexto += 'Nenhuma habilidade em recarga.';
+        } else {
+            cdTexto += skillsComCd.map(([nome, turnos]) => `➔ *${nome}*: ${turnos} turno(s)`).join('\n');
+        }
+        await sock.sendMessage(from, { text: cdTexto });
+
+        iniciarTimerTurnoMaximo(from, sock);
+        return true;
+    }
+
+    if (text.startsWith('!win')) {
+        const bat = await obterArenaAtiva(from);
+        if (!bat || bat.fase === 'aguardando') {
+            return await sock.sendMessage(from, { text: '❌ Não há combate ativo neste grupo!' }, { quoted: m });
+        }
+
+        const senderId = obterJidEfetivo(m, from);
+        const senderIdLimpo = limparId(senderId);
+        const mentionedJid = m.message.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+        const targetId = mentionedJid ? limparId(mentionedJid) : null;
+
+        let vencedorObj = null;
+        let perdedorObj = null;
+
+        const p1Num = limparId(bat.p1?.numero);
+        const p1Lid = limparId(bat.p1?.lid);
+        const p2Num = limparId(bat.p2?.numero);
+        const p2Lid = limparId(bat.p2?.lid);
+
+        if (targetId) {
+            if (p1Num === targetId || p1Lid === targetId) { vencedorObj = bat.p1; perdedorObj = bat.p2; }
+            else if (p2Num === targetId || p2Lid === targetId) { vencedorObj = bat.p2; perdedorObj = bat.p1; }
+        }
+
+        if (!vencedorObj) {
+            if (p1Num === senderIdLimpo || p1Lid === senderIdLimpo) { vencedorObj = bat.p1; perdedorObj = bat.p2; }
+            else if (p2Num === senderIdLimpo || p2Lid === senderIdLimpo) { vencedorObj = bat.p2; perdedorObj = bat.p1; }
+        }
+
+        if (!vencedorObj) {
+            vencedorObj = bat[`p${bat.jogadorVez}`] || bat.p1;
+            perdedorObj = (vencedorObj === bat.p1) ? bat.p2 : bat.p1;
+        }
+
+        const nomeVencedor = vencedorObj?.nome || 'Combatente Vencedor';
+
+        if (bat.tipo === 'AMISTOSO') {
+            const msgWinAmistoso = `🤝 *VITÓRIA NO COMBATE AMISTOSO!* 🤝\n\n` +
+                                   `O jogador *${nomeVencedor}* venceu o amistoso após ${bat.turnoAtual || 1} rodada${(bat.turnoAtual || 1) > 1 ? 's' : ''}!`;
+
+            await sock.sendMessage(from, { text: msgWinAmistoso });
+
+            limparTimersBatalha(bat);
+            await resetarArenaAguardando(from, bat);
+            return true;
+        }
+
+        if (bat.tipo === 'ATIVIDADE' && bat.grupoOrigemAtividade) {
+            try {
+                const { registrarResultadoLutaAtividade } = require('./atividades_lutas');
+                await registrarResultadoLutaAtividade(sock, bat.grupoOrigemAtividade, vencedorObj, perdedorObj);
+            } catch (e) {
+                console.error('Erro ao registrar atividade:', e.message);
+            }
+
+            const msgWin = `🏆 *VITÓRIA DECLARADA NO COMBATE DE ATIVIDADE!* 🏆\n\nO jogador *${nomeVencedor}* venceu a luta na arena!`;
+            await sock.sendMessage(from, { text: msgWin });
+
+            limparTimersBatalha(bat);
+            await resetarArenaAguardando(from, bat);
+            return true;
+        }
+
+        let alterouRanking = false;
+
+        if (bat.tipo === 'COLISEU') {
+            try {
+                const tempAtual = await obterTemporadaAtual();
+                const [playersRes, coliseuRes] = await Promise.all([
+                    axios.get(`${FIREBASE_URL}/players.json`),
+                    axios.get(`${FIREBASE_URL}/coliseu/temporadas/temporada_${tempAtual}/jogadores.json`)
+                ]);
+
+                const playersData = playersRes.data || {};
+                const coliseuData = coliseuRes.data || {};
+
+                const uidVencedor = bat.p1?.uid && vencedorObj === bat.p1 ? bat.p1.uid : (bat.p2?.uid && vencedorObj === bat.p2 ? bat.p2.uid : buscarUidPlayer(playersData, vencedorObj?.numero || vencedorObj?.lid));
+                const uidPerdedor = bat.p1?.uid && perdedorObj === bat.p1 ? bat.p1.uid : (bat.p2?.uid && perdedorObj === bat.p2 ? bat.p2.uid : buscarUidPlayer(playersData, perdedorObj?.numero || perdedorObj?.lid));
+
+                if (uidVencedor && coliseuData[uidVencedor]) {
+                    await axios.patch(`${FIREBASE_URL}/coliseu/temporadas/temporada_${tempAtual}/jogadores/${uidVencedor}.json`, {
+                        vitorias: (coliseuData[uidVencedor].vitorias || 0) + 1,
+                        pontos: (coliseuData[uidVencedor].pontos || 0) + 2
+                    });
+                }
+
+                if (uidPerdedor && coliseuData[uidPerdedor]) {
+                    await axios.patch(`${FIREBASE_URL}/coliseu/temporadas/temporada_${tempAtual}/jogadores/${uidPerdedor}.json`, {
+                        derrotas: (coliseuData[uidPerdedor].derrotas || 0) + 1,
+                        pontos: (coliseuData[uidPerdedor].pontos || 0) + 1
+                    });
+                }
+            } catch (e) {
+                console.error('Erro no processamento do Coliseu:', e.message);
+            }
+
+            const desafioKey1 = `${bat.p1?.numero}_VS_${bat.p2?.numero}`;
+            const desafioKey2 = `${bat.p1?.lid}_VS_${bat.p2?.lid}`;
+            await axios.delete(`${FIREBASE_URL}/desafios_coliseu/${desafioKey1}.json`).catch(() => {});
+            await axios.delete(`${FIREBASE_URL}/desafios_coliseu/${desafioKey2}.json`).catch(() => {});
+        } 
+        else {
+            try {
+                const [rankRes, playersRes] = await Promise.all([
+                    axios.get(`${FIREBASE_URL}/ranking.json`),
+                    axios.get(`${FIREBASE_URL}/players.json`)
+                ]);
+
+                const rankingObj = rankRes.data || {};
+                const playersData = playersRes.data || {};
+
+                const uidVencedor = bat.p1?.uid && vencedorObj === bat.p1 ? bat.p1.uid : (bat.p2?.uid && vencedorObj === bat.p2 ? bat.p2.uid : buscarUidPlayer(playersData, vencedorObj?.numero || vencedorObj?.lid));
+                const uidPerdedor = bat.p1?.uid && perdedorObj === bat.p1 ? bat.p1.uid : (bat.p2?.uid && perdedorObj === bat.p2 ? bat.p2.uid : buscarUidPlayer(playersData, perdedorObj?.numero || perdedorObj?.lid));
+
+                if (uidVencedor) {
+                    const saldoAtual = playersData[uidVencedor]?.info?.saldo || 0;
+                    const expAtual = playersData[uidVencedor]?.info?.exp || 0;
+
+                    await axios.patch(`${FIREBASE_URL}/players/${uidVencedor}/info.json`, {
+                        saldo: saldoAtual + RECOMPENSA_ARENA_SALDO,
+                        exp: expAtual + RECOMPENSA_ARENA_EXP
+                    });
+
+                    const posVencedorStr = Object.keys(rankingObj).find(pos => rankingObj[pos] === uidVencedor);
+                    const posPerdedorStr = uidPerdedor ? Object.keys(rankingObj).find(pos => rankingObj[pos] === uidPerdedor) : null;
+
+                    if (posVencedorStr) {
+                        const posVencedor = parseInt(posVencedorStr, 10);
+                        const posPerdedor = posPerdedorStr ? parseInt(posPerdedorStr, 10) : null;
+
+                        if (posPerdedor && posVencedor > posPerdedor) {
+                            const posNova = posVencedor - 1;
+                            if (posNova >= 1) {
+                                const uidQuemEstavaAcima = rankingObj[String(posNova)];
+
+                                const updates = {};
+                                updates[String(posNova)] = uidVencedor;
+                                if (uidQuemEstavaAcima) {
+                                    updates[String(posVencedor)] = uidQuemEstavaAcima;
+                                }
+                                await axios.patch(`${FIREBASE_URL}/ranking.json`, updates);
+                                alterouRanking = true;
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('❌ Erro ao atualizar recompensas e ranking:', e.message);
+            }
+
+            const desafioKey1 = `${bat.p1?.numero}_VS_${bat.p2?.numero}`;
+            const desafioKey2 = `${bat.p1?.lid}_VS_${bat.p2?.lid}`;
+            await axios.delete(`${FIREBASE_URL}/desafios/${desafioKey1}.json`).catch(() => {});
+            await axios.delete(`${FIREBASE_URL}/desafios/${desafioKey2}.json`).catch(() => {});
+        }
+
+        const msgSubiuRank = alterouRanking ? ' e subiu 1 posição no ranking!' : '!';
+        const msgWin = `🏆 *VITÓRIA DECLARADA!* 🏆\n\n` +
+                       `O jogador *${nomeVencedor}* venceu o combate após ${bat.turnoAtual || 1} rodada${(bat.turnoAtual || 1) > 1 ? 's' : ''}${msgSubiuRank}\n\n` +
+                       `RECOMPENSAS DO COMBATE:\n` +
+                       `💰 +฿ ${RECOMPENSA_ARENA_SALDO.toLocaleString('pt-BR')}\n` +
+                       `✨ +${RECOMPENSA_ARENA_EXP} EXP`;
+
+        await sock.sendMessage(from, { text: msgWin });
+
+        limparTimersBatalha(bat);
+        await resetarArenaAguardando(from, bat);
+        return true;
+    }
+
+    if (text === '!fimcombate') {
+        const bat = await obterArenaAtiva(from);
+        if (!bat) return true;
+
+        const desafioKey1 = `${bat.p1?.numero}_VS_${bat.p2?.numero}`;
+        const desafioKey2 = `${bat.p1?.lid}_VS_${bat.p2?.lid}`;
+
+        await axios.delete(`${FIREBASE_URL}/desafios/${desafioKey1}.json`).catch(() => {});
+        await axios.delete(`${FIREBASE_URL}/desafios/${desafioKey2}.json`).catch(() => {});
+        await axios.delete(`${FIREBASE_URL}/desafios_coliseu/${desafioKey1}.json`).catch(() => {});
+        await axios.delete(`${FIREBASE_URL}/desafios_coliseu/${desafioKey2}.json`).catch(() => {});
+
+        limparTimersBatalha(bat);
+        await resetarArenaAguardando(from, bat);
+        await sock.sendMessage(from, { text: '🏳️ *Combate encerrado com sucesso!* ' }, { quoted: m });
+        return true;
+    }
+
     return false;
 }
 
-function clonarArena(arena) {
-    const { sock, timerApresentacao, timerTurno, ...dadosSerializaveis } = arena;
-    const clone = JSON.parse(JSON.stringify(dadosSerializaveis));
-    clone.sock = sock;
-    clone.timerApresentacao = timerApresentacao;
-    clone.timerTurno = timerTurno;
-    return clone;
-}
-
-function parsearLinhaCombo(linha) {
-    if (linha === '!prox') return { tipo: 'prox', prefixo: '!prox', nomeHabilidade: '' };
-    const match = linha.match(/^!(atk|def|clash|equip|sup)(?:\s+([\s\S]*))?$/);
-    if (!match) return null;
-    return {
-        tipo: match[1],
-        prefixo: `!${match[1]}`,
-        nomeHabilidade: (match[2] || '').trim()
-    };
-}
-
-function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId, acao) {
-    const ehAtk = acao.tipo === 'atk';
-    const ehDef = acao.tipo === 'def';
-    const ehClash = acao.tipo === 'clash';
-    const ehEquip = acao.tipo === 'equip';
-    const ehSup = acao.tipo === 'sup';
-    const { prefixo, nomeHabilidade } = acao;
-
-    if (!nomeHabilidade) {
-        return { ok: false, erro: `⚠️ Uso correto: \`${prefixo} <Nome da Habilidade>\`` };
-    }
-
-    const habResult = buscarHabilidadePorNome(bancoHabilidades, nomeHabilidade);
-    if (!habResult) {
-        return { ok: false, erro: `❌ Habilidade "*${nomeHabilidade}*" não encontrada!` };
-    }
-
-    const skill = habResult.skill;
-    const skillId = habResult.id;
-    const categoriaSkill = normalizar(skill.categoria);
-    const skillRank = Number(skill.rank) || 1;
-    const skillNomeFormatado = String(skill.nome).toUpperCase();
-
-    const numVez = arenaAtiva.jogadorVez || 1;
-    const jogadorArena = numVez === 1 ? arenaAtiva.p1 : arenaAtiva.p2;
-    const oponenteArena = numVez === 1 ? arenaAtiva.p2 : arenaAtiva.p1;
-
-    if (!jogadorArena.uid) jogadorArena.uid = buscarUidPlayer(playersData, jogadorArena.numero || jogadorArena.lid);
-    if (!oponenteArena.uid) oponenteArena.uid = buscarUidPlayer(playersData, oponenteArena.numero || oponenteArena.lid);
-
-    const jogadorInfo = playersData[jogadorArena.uid] || buscarJogadorPorSender(playersData, senderId);
-    if (!jogadorPossuiSkill(jogadorInfo, skillId, skill.nome)) {
-        return { ok: false, erro: `❌ Você não possui a habilidade "*${skill.nome}*"!` };
-    }
-
-    const levelSkillJogador = obterLevelSkillJogador(jogadorInfo, skillId, skill.nome);
-    const statsBase = jogadorInfo?.player?.stats || jogadorInfo?.stats || {};
-
-    if (jogadorArena.str == null) jogadorArena.str = Number(statsBase.str) || 0;
-    if (jogadorArena.agi == null) jogadorArena.agi = Number(statsBase.agi) || 0;
-    if (jogadorArena.dex == null) jogadorArena.dex = Number(statsBase.dex) || 0;
-    if (jogadorArena.hp == null) jogadorArena.hp = Number(statsBase.hp) || 100;
-    if (jogadorArena.sta == null) jogadorArena.sta = Number(statsBase.sta ?? statsBase.stm) || 100;
-    if (jogadorArena.res == null) jogadorArena.res = Number(statsBase.res) || 0;
-    if (!jogadorArena.cooldowns || typeof jogadorArena.cooldowns !== 'object') jogadorArena.cooldowns = {};
-
-    const forAtual = Number(jogadorArena.str) || 0;
-
-    // ─────────────────────────────────────────────
-    // PROCESSAMENTO DE EQUIPAMENTO (!equip)
-    // ─────────────────────────────────────────────
-    if (ehEquip) {
-        if (categoriaSkill !== 'equipamento') {
-            return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é da categoria *Equipamento*!` };
-        }
-
-        const listaEquip = garantirListaEquipamentos(jogadorArena);
-        if (!jogadorArena.equipamentosDesequipadosTurno || typeof jogadorArena.equipamentosDesequipadosTurno !== 'object') {
-            jogadorArena.equipamentosDesequipadosTurno = {};
-        }
-
-        const chaveEquip = String(skillId || normalizar(skill.nome)).replace(/[.#$\[\]\/]/g, '_');
-        const idxEquipado = listaEquip.findIndex(
-            eq => eq && (eq.id === skillId || normalizar(eq.nome) === normalizar(skill.nome))
-        );
-        const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
-
-        if (idxEquipado !== -1) {
-            const equipAtual = listaEquip[idxEquipado];
-            if (Number(equipAtual.turnoEquipado) === turnoAtual) {
-                return { ok: false, erro: `⚠️ Você não pode desequipar *${skill.nome}* no mesmo turno em que o equipou!` };
-            }
-
-            listaEquip.splice(idxEquipado, 1);
-            jogadorArena.equipamentosDesequipadosTurno[chaveEquip] = turnoAtual;
-
-            return {
-                ok: true,
-                skill,
-                legenda: `*${skillNomeFormatado}*\n\nDesequipado.`,
-                checarDerrota: false
-            };
-        }
-
-        if (Number(jogadorArena.equipamentosDesequipadosTurno[chaveEquip]) === turnoAtual) {
-            return { ok: false, erro: `⚠️ Você não pode equipar *${skill.nome}* novamente no mesmo turno em que o desequipou!` };
-        }
-
-        const modoEquip = normalizar(skill.modo);
-        const tipoEquip = normalizar(skill.tipo);
-        const atkBase = obterAtributoEquipamento(skill, 'atk');
-        const defBase = obterAtributoEquipamento(skill, 'def');
-        const stmEquip = obterAtributoEquipamento(skill, 'stm');
-        const descricao = String(skill.description || skill.descricao || '').trim();
-
-        if (!['ofensivo', 'defensivo', 'suporte'].includes(modoEquip)) {
-            return { ok: false, erro: `❌ O equipamento "*${skill.nome}*" possui um modo inválido ou não configurado.` };
-        }
-
-        delete jogadorArena.equipamentosDesequipadosTurno[chaveEquip];
-        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmEquip);
-        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmEquip);
-
-        listaEquip.push({
-            id: skillId,
-            nome: String(skill.nome).trim(),
-            modo: modoEquip,
-            tipo: tipoEquip,
-            propriedade: skill.propriedade ?? null,
-            atkBase,
-            defBase,
-            description: descricao,
-            img: skill.img || '',
-            turnoEquipado: turnoAtual
-        });
-
-        if (modoEquip === 'defensivo') {
-            return { ok: true, skill, legenda: null, checarDerrota: true };
-        }
-
-        const legendaEquip = modoEquip === 'ofensivo'
-            ? `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${atkBase + forAtual}`
-            : `*${skillNomeFormatado}*\n\n${descricao}`;
-
-        return { ok: true, skill, legenda: legendaEquip, checarDerrota: true };
-    }
-
-    // ─────────────────────────────────────────────
-    // PROCESSAMENTO DE SUPORTE / SUPLEMENTAR (!sup)
-    // ─────────────────────────────────────────────
-    if (ehSup) {
-        if (categoriaSkill !== 'suporte' && categoriaSkill !== 'suplementar') {
-            return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é da categoria *Suporte* ou *Suplementar*!` };
-        }
-
-        const essenciaNecessariaSup = obterCustoEssencia(skillRank);
-        if (jogadorArena.essencias === undefined) {
-            jogadorArena.essencias = calcularEssencias(arenaAtiva.turnoAtual);
-        }
-
-        if (jogadorArena.essencias < essenciaNecessariaSup) {
-            return {
-                ok: false,
-                erro: `⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessariaSup}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`
-            };
-        }
-
-        const nomeChaveCdSup = String(skill.nome).trim();
-        const cdAtualSup = Number(jogadorArena.cooldowns[nomeChaveCdSup] || 0);
-        if (cdAtualSup > 0) {
-            return { ok: false, erro: `⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSup} turno(s)!` };
-        }
-
-        const stmConsumoSup = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
-        jogadorArena.essencias -= essenciaNecessariaSup;
-        jogadorArena.cooldowns[nomeChaveCdSup] = skillRank + 1;
-        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumoSup);
-        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumoSup);
-
-        const descricaoSup = String(skill.description || skill.descricao || '').trim();
-        const duracaoRaw = skill.duration;
-        const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
-            ? 0
-            : Math.floor(Number(duracaoRaw) || 0);
-
-        let legendaSup = `*${skillNomeFormatado}*`;
-        if (descricaoSup) {
-            legendaSup += `\n\n${descricaoSup}`;
-        }
-
-        if (duracao >= 1) {
-            legendaSup += `\n\n> Turno 1/${duracao}`;
-            const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
-            const listaSup = garantirListaSuportes(jogadorArena);
-            listaSup.push({
-                id: skillId,
-                nome: String(skill.nome).trim(),
-                img: skill.img || '',
-                duracao,
-                turnoAtivado: turnoAtual
-            });
-        }
-
-        return { ok: true, skill, legenda: legendaSup, checarDerrota: true };
-    }
-
-    if (ehAtk && categoriaSkill !== 'ofensivo') {
-        return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é do tipo *Ofensivo*!` };
-    }
-
-    if (ehDef && categoriaSkill !== 'defensivo') {
-        return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é do tipo *Defensivo*!` };
-    }
-
-    if (ehClash && categoriaSkill !== 'ofensivo') {
-        return { ok: false, erro: `❌ O *!clash* exige obrigatoriamente uma habilidade do tipo *Ofensivo* ("*${skill.nome}*" não é ofensiva)!` };
-    }
-
-    const essenciaNecessaria = obterCustoEssencia(skillRank);
-    if (jogadorArena.essencias === undefined) {
-        jogadorArena.essencias = calcularEssencias(arenaAtiva.turnoAtual);
-    }
-
-    if (jogadorArena.essencias < essenciaNecessaria) {
-        return {
-            ok: false,
-            erro: `⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessaria}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`
-        };
-    }
-
-    // ─────────────────────────────────────────────
-    // RESTRIÇÕES DE AÇÕES POR TURNO
-    // ─────────────────────────────────────────────
-    if (!arenaAtiva.acoesTurno || arenaAtiva.turnoAtual !== arenaAtiva.ultimoTurnoRegistrado) {
-        arenaAtiva.acoesTurno = { p1: { atk: false, def: false, clash: false }, p2: { atk: false, def: false, clash: false } };
-        arenaAtiva.ultimoTurnoRegistrado = arenaAtiva.turnoAtual;
-    }
-
-    const chaveTurnoJogador = numVez === 1 ? 'p1' : 'p2';
-
-    if (ehAtk && arenaAtiva.acoesTurno[chaveTurnoJogador].atk) {
-        return { ok: false, erro: `⚠️ Você já utilizou um *Ataque* neste turno!` };
-    }
-
-    if (ehDef && arenaAtiva.acoesTurno[chaveTurnoJogador].def) {
-        return { ok: false, erro: `⚠️ Você já utilizou uma *Defesa* neste turno!` };
-    }
-
-    if (ehClash && arenaAtiva.acoesTurno[chaveTurnoJogador].def) {
-        return { ok: false, erro: `⚠️ Não é permitido usar Defesa e Clash no mesmo turno!` };
-    }
-
-    if (ehDef && arenaAtiva.acoesTurno[chaveTurnoJogador].clash) {
-        return { ok: false, erro: `⚠️ Não é permitido usar Defesa e Clash no mesmo turno!` };
-    }
-
-    if (ehClash && arenaAtiva.acoesTurno[chaveTurnoJogador].clash) {
-        return { ok: false, erro: `⚠️ Você já utilizou um *Clash* neste turno!` };
-    }
-
-    const temAtaqueRecebido = (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid);
-
-    if ((ehDef || ehClash) && !temAtaqueRecebido) {
-        const acaoNome = ehDef ? 'Defesa' : 'Clash';
-        return { ok: false, erro: `⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.` };
-    }
-
-    // Validação de Equipamento Empunhado (para skills Ofensivas/Clash e Defensivas)
-    const atributoEquip = ehDef ? 'def' : 'atk';
-    const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
-    if (!equipRes.valido) {
-        return { ok: false, erro: formatarErroEquipamento(skill.nome, equipRes.requisitos) };
-    }
-
-    const propsEfetivasSkill = obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades);
-
-    if (ehClash) {
-        const propsAtaque = Array.isArray(arenaAtiva.ataquePendentePropriedades) ? arenaAtiva.ataquePendentePropriedades : [];
-        const temPropriedadeIgual = propsEfetivasSkill.some(p => propsAtaque.includes(p));
-
-        if (propsAtaque.length > 0 && !temPropriedadeIgual) {
-            return {
-                ok: false,
-                erro: `⚠️ A habilidade *${skill.nome}* não possui nenhuma propriedade em comum com o ataque recebido para realizar o *!clash*!`
-            };
-        }
-    }
-
-    const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
-    const opInfo = playersData[oponenteArena.uid] || {};
-    const opStats = opInfo.player?.stats || opInfo.stats || {};
-
-    if (oponenteArena.hp == null) oponenteArena.hp = Number(opStats.hp) || 100;
-    if (oponenteArena.res == null) oponenteArena.res = Number(opStats.res) || 0;
-    if (oponenteArena.sta == null) oponenteArena.sta = Number(opStats.sta ?? opStats.stm) || 100;
-    if (!oponenteArena.cooldowns || typeof oponenteArena.cooldowns !== 'object') oponenteArena.cooldowns = {};
-
-    const nomeChaveCd = String(skill.nome).trim();
-    const cdAtualSkill = Number(jogadorArena.cooldowns[nomeChaveCd] || 0);
-
-    if (cdAtualSkill > 0) {
-        return { ok: false, erro: `⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSkill} turno(s)!` };
-    }
-
-    const cdAtualClash = Number(jogadorArena.cooldowns['Counter-Clash'] || 0);
-    if (ehClash && cdAtualClash > 0) {
-        return { ok: false, erro: `⏳ A ação de *Clash* está em cooldown por mais ${cdAtualClash} turno(s)!` };
-    }
-
-    jogadorArena.essencias -= essenciaNecessaria;
-
-    const percSkill = obterPercentualResPorPropriedades(propsEfetivasSkill);
-    const percLabel = Math.round(percSkill * 100);
-
-    // ─────────────────────────────────────────────
-    // PROCESSAMENTO DE ATAQUE (!atk)
-    // ─────────────────────────────────────────────
-    if (ehAtk) {
-        const atkSkill = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
-        const ataqueTotal = atkSkill + equipRes.soma + forAtual;
-
-        if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === oponenteArena.uid) {
-            const atkAntigo = arenaAtiva.ataquePendente;
-            const percAntigo = Number(arenaAtiva.ataquePendentePerc) || 0.10;
-            const resAntigaOp = Number(oponenteArena.res);
-            const hpAntigoOp = Number(oponenteArena.hp);
-
-            let danoHpAntigo = 0;
-            if (atkAntigo > resAntigaOp) {
-                danoHpAntigo = atkAntigo - resAntigaOp;
-            }
-            const reducaoResAntiga = Math.floor(atkAntigo * percAntigo);
-            oponenteArena.res = Math.max(0, resAntigaOp - reducaoResAntiga);
-            oponenteArena.hp = Math.max(0, hpAntigoOp - danoHpAntigo);
-        }
-
-        arenaAtiva.ataquePendente = ataqueTotal;
-        arenaAtiva.ataquePendenteAlvo = oponenteArena.uid;
-        arenaAtiva.ataquePendentePropriedades = propsEfetivasSkill;
-        arenaAtiva.ataquePendentePerc = percSkill;
-
-        const resAtualOp = Number(oponenteArena.res);
-        const hpAtualOp = Number(oponenteArena.hp);
-
-        const reducaoRes = Math.floor(ataqueTotal * percSkill);
-        const resRestante = Math.max(0, resAtualOp - reducaoRes);
-
-        let danoHp = 0;
-        let passouRes = false;
-        if (ataqueTotal > resAtualOp) {
-            passouRes = true;
-            danoHp = ataqueTotal - resAtualOp;
-        }
-        const hpRestante = Math.max(0, hpAtualOp - danoHp);
-
-        oponenteArena.res = resRestante;
-        oponenteArena.hp = hpRestante;
-
-        arenaAtiva.acoesTurno[chaveTurnoJogador].atk = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
-        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
-        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
-
-        const textoResumoSimulado = passouRes
-            ? `O ataque passou a Res do adversário e atingiu o HP.`
-            : `O ataque não superou a Res do adversário e não causou dano ao HP.`;
-
-        const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
-
-        const legendaAtk = `*${skillNomeFormatado}*\n\n` +
-                           `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
-                           `${textoResumoSimulado}\n\n` +
-                           `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
-                           `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
-
-        return { ok: true, skill, legenda: legendaAtk, checarDerrota: false };
-    }
-
-    // ─────────────────────────────────────────────
-    // PROCESSAMENTO DE DEFESA (!def)
-    // ─────────────────────────────────────────────
-    if (ehDef) {
-        const defSkill = obterAtributoBaseSkill(skill, 'def', levelSkillJogador);
-        const metadeFor = Math.floor(forAtual * 0.5);
-        const defTotal = defSkill + equipRes.soma + metadeFor;
-
-        let ataqueRecebido = 0;
-        let percAtaqueRecebido = percSkill;
-        if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid) {
-            ataqueRecebido = arenaAtiva.ataquePendente;
-            percAtaqueRecebido = Number(arenaAtiva.ataquePendentePerc) || percSkill;
-            delete arenaAtiva.ataquePendente;
-            delete arenaAtiva.ataquePendenteAlvo;
-            delete arenaAtiva.ataquePendentePropriedades;
-            delete arenaAtiva.ataquePendentePerc;
-        }
-
-        const percDefLabel = Math.round(percAtaqueRecebido * 100);
-
-        let resAtual = Number(jogadorArena.res);
-        if (ataqueRecebido > 0) {
-            const reducaoAntigaSimulada = Math.floor(ataqueRecebido * percAtaqueRecebido);
-            resAtual = Math.min(100, resAtual + reducaoAntigaSimulada);
-            let danoHpAnterior = 0;
-            if (ataqueRecebido > resAtual) {
-                danoHpAnterior = ataqueRecebido - resAtual;
-            }
-            jogadorArena.hp = Math.min(100, Number(jogadorArena.hp) + danoHpAnterior);
-        }
-
-        const hpAtual = Number(jogadorArena.hp);
-        let danoHp = 0;
-        let reducaoRes = 0;
-        let resRestante = resAtual;
-        let hpRestante = hpAtual;
-        let textoResumoDef = `Sua Defesa bloqueou totalmente o ataque!`;
-
-        if (ataqueRecebido > 0) {
-            if (ataqueRecebido > defTotal) {
-                const danoRestante = ataqueRecebido - defTotal;
-                reducaoRes = Math.floor(danoRestante * percAtaqueRecebido);
-                resRestante = Math.max(0, resAtual - reducaoRes);
-
-                if (danoRestante > resAtual) {
-                    danoHp = danoRestante - resAtual;
-                    hpRestante = Math.max(0, hpAtual - danoHp);
-                }
-
-                jogadorArena.res = resRestante;
-                jogadorArena.hp = hpRestante;
-
-                textoResumoDef = danoHp > 0
-                    ? `Seu ataque passou a Defesa e me tirou ${danoHp} pontos de HP!`
-                    : `Seu ataque superou a Defesa, mas atingiu apenas a Resistência!`;
-            } else {
-                textoResumoDef = `Sua Defesa absorveu completamente o ataque recebido!`;
-            }
-        }
-
-        arenaAtiva.acoesTurno[chaveTurnoJogador].def = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
-        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
-        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
-
-        const partesDef = [defSkill, ...equipRes.valores, `${metadeFor} (50% For)`];
-
-        const legendaDef = `*${skillNomeFormatado}*\n\n` +
-                           `> Def: ${partesDef.join(' + ')} = ${defTotal}\n\n` +
-                           `${textoResumoDef}\n\n` +
-                           `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}\n` +
-                           `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
-
-        return { ok: true, skill, legenda: legendaDef, checarDerrota: true };
-    }
-
-    // ─────────────────────────────────────────────
-    // PROCESSAMENTO DE COUNTER CLASH (!clash)
-    // ─────────────────────────────────────────────
-    if (ehClash) {
-        const atkSkill = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
-        const clashTotal = atkSkill + equipRes.soma + forAtual;
-
-        let ataqueRecebido = 0;
-        let percAtaqueRecebido = percSkill;
-        if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid) {
-            ataqueRecebido = arenaAtiva.ataquePendente;
-            percAtaqueRecebido = Number(arenaAtiva.ataquePendentePerc) || percSkill;
-            delete arenaAtiva.ataquePendente;
-            delete arenaAtiva.ataquePendenteAlvo;
-            delete arenaAtiva.ataquePendentePropriedades;
-            delete arenaAtiva.ataquePendentePerc;
-        }
-
-        const percClashLabel = Math.round(percAtaqueRecebido * 100);
-
-        let resAtual = Number(jogadorArena.res);
-        if (ataqueRecebido > 0) {
-            const reducaoAntigaSimulada = Math.floor(ataqueRecebido * percAtaqueRecebido);
-            resAtual = Math.min(100, resAtual + reducaoAntigaSimulada);
-            let danoHpAnterior = 0;
-            if (ataqueRecebido > resAtual) {
-                danoHpAnterior = ataqueRecebido - resAtual;
-            }
-            jogadorArena.hp = Math.min(100, Number(jogadorArena.hp) + danoHpAnterior);
-        }
-
-        const hpAtual = Number(jogadorArena.hp);
-        let danoHp = 0;
-        let reducaoRes = 0;
-        let resRestante = resAtual;
-        let hpRestante = hpAtual;
-        let textoResumoClash = `Você utilizou uma skill ofensiva para chocar diretamente com o ataque rival!`;
-
-        if (ataqueRecebido > 0) {
-            if (clashTotal >= ataqueRecebido) {
-                textoResumoClash = `Sua investida anulou completamente o ataque rival!`;
-            } else {
-                const diferencaDano = ataqueRecebido - clashTotal;
-                reducaoRes = Math.floor(diferencaDano * percAtaqueRecebido);
-                resRestante = Math.max(0, resAtual - reducaoRes);
-
-                if (diferencaDano > resAtual) {
-                    danoHp = diferencaDano - resAtual;
-                    hpRestante = Math.max(0, hpAtual - danoHp);
-                }
-
-                jogadorArena.res = resRestante;
-                jogadorArena.hp = hpRestante;
-
-                textoResumoClash = danoHp > 0
-                    ? `O ataque rival era mais forte, e a sobra passou causando ${danoHp} de dano ao HP!`
-                    : `O ataque rival superou o seu clash, atingindo apenas sua Resistência.`;
-            }
-        }
-
-        arenaAtiva.acoesTurno[chaveTurnoJogador].clash = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
-        jogadorArena.cooldowns['Counter-Clash'] = 2;
-        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
-        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
-
-        const partesClash = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
-
-        const legendaClash = `*${skillNomeFormatado}*\n\n` +
-                             `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
-                             `${textoResumoClash}\n\n` +
-                             `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}\n` +
-                             `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
-
-        return { ok: true, skill, legenda: legendaClash, checarDerrota: true };
-    }
-
-    return { ok: false, erro: '❌ Comando inválido.' };
-}
-
-// ─────────────────────────────────────────────
-// HANDLER PRINCIPAL DO COMBO (!atk, !def, !clash, !equip, !sup E COMBO MULTI-LINHA)
-// ─────────────────────────────────────────────
-async function handleComboCommands(sock, m, text, from) {
-    const linhas = String(text || '')
-        .split(/\r?\n/)
-        .map(l => l.trim())
-        .filter(Boolean);
-
-    if (!linhas.length) return false;
-
-    const primeiraAcao = parsearLinhaCombo(linhas[0]);
-    if (!primeiraAcao || primeiraAcao.tipo === 'prox') return false;
-
-    const ehMultiLinha = linhas.length > 1;
-    const acoes = [];
-    let temProx = false;
-
-    for (let i = 0; i < linhas.length; i++) {
-        const parsed = parsearLinhaCombo(linhas[i]);
-        if (!parsed) {
-            await sock.sendMessage(from, {
-                text: `❌ *Combo anulado!*\n\nComando inválido na linha ${i + 1}: "${linhas[i]}"`
-            }, { quoted: m });
-            return true;
-        }
-        if (parsed.tipo === 'prox') {
-            if (i !== linhas.length - 1) {
-                await sock.sendMessage(from, {
-                    text: `❌ *Combo anulado!*\n\nO comando *!prox* só pode ser usado na última linha do combo.`
-                }, { quoted: m });
-                return true;
-            }
-            temProx = true;
-            continue;
-        }
-        if (!parsed.nomeHabilidade) {
-            const msgErro = `⚠️ Uso correto: \`${parsed.prefixo} <Nome da Habilidade>\``;
-            await sock.sendMessage(from, {
-                text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${msgErro}` : msgErro
-            }, { quoted: m });
-            return true;
-        }
-        acoes.push(parsed);
-    }
-
-    try {
-        const senderId = obterJidEfetivo(m, from);
-        const arenaAtiva = await obterArenaAtiva(from);
-
-        if (!arenaAtiva || arenaAtiva.fase !== 'em_combate') {
-            const msgErro = '❌ Não há combate em andamento neste grupo!';
-            await sock.sendMessage(from, {
-                text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${msgErro}` : msgErro
-            }, { quoted: m });
-            return true;
-        }
-
-        const [habilidadesRes, playersRes] = await Promise.all([
-            axios.get(`${FIREBASE_URL}/habilidades.json`),
-            axios.get(`${FIREBASE_URL}/players.json`)
-        ]);
-
-        const bancoHabilidades = habilidadesRes.data || {};
-        const playersData = playersRes.data || {};
-
-        const arenaClone = clonarArena(arenaAtiva);
-        const resultados = [];
-        let deveChecarDerrota = false;
-
-        for (const acao of acoes) {
-            const res = executarAcaoNaArena(arenaClone, bancoHabilidades, playersData, senderId, acao);
-            if (!res.ok) {
-                await sock.sendMessage(from, {
-                    text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${res.erro}` : res.erro
-                }, { quoted: m });
-                return true;
-            }
-            resultados.push(res);
-            if (res.checarDerrota) deveChecarDerrota = true;
-        }
-
-        const imagens = await Promise.all(
-            resultados.map(item => item.legenda ? baixarImagemHabilidade(item.skill) : Promise.resolve(null))
-        );
-
-        await salvarArenaAtiva(from, arenaClone);
-
-        for (let i = 0; i < resultados.length; i++) {
-            const item = resultados[i];
-            if (!item.legenda) continue;
-            const imagemBuffer = imagens[i];
-            if (imagemBuffer) {
-                await sock.sendMessage(from, { image: imagemBuffer, caption: item.legenda });
-            } else {
-                await sock.sendMessage(from, { text: item.legenda });
-            }
-        }
-
-        if (deveChecarDerrota) {
-            const numVez = arenaClone.jogadorVez || 1;
-            const jogadorArena = numVez === 1 ? arenaClone.p1 : arenaClone.p2;
-            const derrotado = await checarDerrotaPorStatus(sock, m, from, jogadorArena);
-            if (derrotado) return true;
-        }
-
-        if (temProx) {
-            await handleCombatesCommands(sock, m, '!prox', from);
-        }
-
-        return true;
-    } catch (e) {
-        console.error('Erro ao executar comandos no combo.js:', e);
-        await sock.sendMessage(from, { text: '❌ Ocorreu um erro ao processar o comando.' }, { quoted: m });
-        return true;
-    }
-}
-
-module.exports = {
-    handleComboCommands
+module.exports = { 
+    handleCombatesCommands,
+    iniciarEstruturaBatalha,
+    iniciarCombateAposAceitar,
+    obterArenaAtiva,
+    salvarArenaAtiva,
+    resetarArenaAguardando,
+    limparTimersBatalha,
+    limparId,
+    buscarUidPlayer,
+    calcularEssencias
 };

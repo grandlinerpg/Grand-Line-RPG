@@ -71,9 +71,8 @@ function obterPropriedadesSkill(skill) {
     return valores.map(v => normalizar(v)).filter(Boolean);
 }
 
-function obterPercentualResSkill(skill) {
-    const props = obterPropriedadesSkill(skill);
-    if (!props.length) return 0.10;
+function obterPercentualResPorPropriedades(props) {
+    if (!props || !props.length) return 0.10;
     let maior = null;
     for (const p of props) {
         if (PERCENTUAL_PROPRIEDADE[p] !== undefined) {
@@ -83,6 +82,37 @@ function obterPercentualResSkill(skill) {
         }
     }
     return maior !== null ? maior : 0.10;
+}
+
+function obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades) {
+    const propsSkill = obterPropriedadesSkill(skill);
+    if (!propsSkill.includes('equipamento')) {
+        return propsSkill;
+    }
+
+    const selecionados = Array.isArray(equipRes?.selecionados) ? equipRes.selecionados : [];
+    const propsFinais = [];
+
+    for (const p of propsSkill) {
+        if (p === 'equipamento') {
+            for (const eq of selecionados) {
+                let propsEq = obterPropriedadesSkill(eq);
+                if (!propsEq.length && bancoHabilidades && eq?.nome) {
+                    const encontrado = buscarHabilidadePorNome(bancoHabilidades, eq.nome);
+                    if (encontrado?.skill) {
+                        propsEq = obterPropriedadesSkill(encontrado.skill);
+                    }
+                }
+                for (const pe of propsEq) {
+                    if (!propsFinais.includes(pe)) propsFinais.push(pe);
+                }
+            }
+        } else if (!propsFinais.includes(p)) {
+            propsFinais.push(p);
+        }
+    }
+
+    return propsFinais;
 }
 
 function entradasObjeto(obj) {
@@ -225,6 +255,16 @@ function garantirListaEquipamentos(jogadorArena) {
     return jogadorArena.equipamentosAtivos;
 }
 
+function garantirListaSuportes(jogadorArena) {
+    if (!jogadorArena) return [];
+    if (!Array.isArray(jogadorArena.suportesAtivos)) {
+        jogadorArena.suportesAtivos = jogadorArena.suportesAtivos && typeof jogadorArena.suportesAtivos === 'object'
+            ? Object.values(jogadorArena.suportesAtivos)
+            : [];
+    }
+    return jogadorArena.suportesAtivos;
+}
+
 function obterRequisitosEquipamento(skill) {
     const eqNode = skill?.equipamento;
     if (!eqNode || typeof eqNode !== 'object') return [];
@@ -247,7 +287,7 @@ function obterRequisitosEquipamento(skill) {
 function resolverEquipamentoSkill(skill, jogadorArena, atributo = 'atk') {
     const requisitos = obterRequisitosEquipamento(skill);
     if (!requisitos.length) {
-        return { valido: true, valores: [], soma: 0 };
+        return { valido: true, valores: [], soma: 0, selecionados: [] };
     }
 
     const equipamentosAtivos = garantirListaEquipamentos(jogadorArena);
@@ -271,7 +311,7 @@ function resolverEquipamentoSkill(skill, jogadorArena, atributo = 'atk') {
             const soma = valores.reduce((acc, val) => acc + val, 0);
 
             if (!melhorOpcao || soma > melhorOpcao.soma) {
-                melhorOpcao = { valido: true, valores, soma };
+                melhorOpcao = { valido: true, valores, soma, selecionados };
             }
         }
     }
@@ -315,7 +355,7 @@ function clonarArena(arena) {
 
 function parsearLinhaCombo(linha) {
     if (linha === '!prox') return { tipo: 'prox', prefixo: '!prox', nomeHabilidade: '' };
-    const match = linha.match(/^!(atk|def|clash|equip)(?:\s+([\s\S]*))?$/);
+    const match = linha.match(/^!(atk|def|clash|equip|sup)(?:\s+([\s\S]*))?$/);
     if (!match) return null;
     return {
         tipo: match[1],
@@ -329,6 +369,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     const ehDef = acao.tipo === 'def';
     const ehClash = acao.tipo === 'clash';
     const ehEquip = acao.tipo === 'equip';
+    const ehSup = acao.tipo === 'sup';
     const { prefixo, nomeHabilidade } = acao;
 
     if (!nomeHabilidade) {
@@ -431,6 +472,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             nome: String(skill.nome).trim(),
             modo: modoEquip,
             tipo: tipoEquip,
+            propriedade: skill.propriedade ?? null,
             atkBase,
             defBase,
             description: descricao,
@@ -447,6 +489,65 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             : `*${skillNomeFormatado}*\n\n${descricao}`;
 
         return { ok: true, skill, legenda: legendaEquip, checarDerrota: true };
+    }
+
+    // ─────────────────────────────────────────────
+    // PROCESSAMENTO DE SUPORTE / SUPLEMENTAR (!sup)
+    // ─────────────────────────────────────────────
+    if (ehSup) {
+        if (categoriaSkill !== 'suporte' && categoriaSkill !== 'suplementar') {
+            return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é da categoria *Suporte* ou *Suplementar*!` };
+        }
+
+        const essenciaNecessariaSup = obterCustoEssencia(skillRank);
+        if (jogadorArena.essencias === undefined) {
+            jogadorArena.essencias = calcularEssencias(arenaAtiva.turnoAtual);
+        }
+
+        if (jogadorArena.essencias < essenciaNecessariaSup) {
+            return {
+                ok: false,
+                erro: `⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessariaSup}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`
+            };
+        }
+
+        const nomeChaveCdSup = String(skill.nome).trim();
+        const cdAtualSup = Number(jogadorArena.cooldowns[nomeChaveCdSup] || 0);
+        if (cdAtualSup > 0) {
+            return { ok: false, erro: `⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSup} turno(s)!` };
+        }
+
+        const stmConsumoSup = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
+        jogadorArena.essencias -= essenciaNecessariaSup;
+        jogadorArena.cooldowns[nomeChaveCdSup] = skillRank + 1;
+        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumoSup);
+        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumoSup);
+
+        const descricaoSup = String(skill.description || skill.descricao || '').trim();
+        const duracaoRaw = skill.duration;
+        const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
+            ? 0
+            : Math.floor(Number(duracaoRaw) || 0);
+
+        let legendaSup = `*${skillNomeFormatado}*`;
+        if (descricaoSup) {
+            legendaSup += `\n\n${descricaoSup}`;
+        }
+
+        if (duracao >= 1) {
+            legendaSup += `\n\n> Turno 1/${duracao}`;
+            const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
+            const listaSup = garantirListaSuportes(jogadorArena);
+            listaSup.push({
+                id: skillId,
+                nome: String(skill.nome).trim(),
+                img: skill.img || '',
+                duracao,
+                turnoAtivado: turnoAtual
+            });
+        }
+
+        return { ok: true, skill, legenda: legendaSup, checarDerrota: true };
     }
 
     if (ehAtk && categoriaSkill !== 'ofensivo') {
@@ -510,10 +611,18 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         return { ok: false, erro: `⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.` };
     }
 
+    // Validação de Equipamento Empunhado (para skills Ofensivas/Clash e Defensivas)
+    const atributoEquip = ehDef ? 'def' : 'atk';
+    const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
+    if (!equipRes.valido) {
+        return { ok: false, erro: formatarErroEquipamento(skill.nome, equipRes.requisitos) };
+    }
+
+    const propsEfetivasSkill = obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades);
+
     if (ehClash) {
         const propsAtaque = Array.isArray(arenaAtiva.ataquePendentePropriedades) ? arenaAtiva.ataquePendentePropriedades : [];
-        const propsClash = obterPropriedadesSkill(skill);
-        const temPropriedadeIgual = propsClash.some(p => propsAtaque.includes(p));
+        const temPropriedadeIgual = propsEfetivasSkill.some(p => propsAtaque.includes(p));
 
         if (propsAtaque.length > 0 && !temPropriedadeIgual) {
             return {
@@ -521,13 +630,6 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                 erro: `⚠️ A habilidade *${skill.nome}* não possui nenhuma propriedade em comum com o ataque recebido para realizar o *!clash*!`
             };
         }
-    }
-
-    // Validação de Equipamento Empunhado (para skills Ofensivas/Clash e Defensivas)
-    const atributoEquip = ehDef ? 'def' : 'atk';
-    const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
-    if (!equipRes.valido) {
-        return { ok: false, erro: formatarErroEquipamento(skill.nome, equipRes.requisitos) };
     }
 
     const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
@@ -553,7 +655,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
     jogadorArena.essencias -= essenciaNecessaria;
 
-    const percSkill = obterPercentualResSkill(skill);
+    const percSkill = obterPercentualResPorPropriedades(propsEfetivasSkill);
     const percLabel = Math.round(percSkill * 100);
 
     // ─────────────────────────────────────────────
@@ -580,7 +682,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         arenaAtiva.ataquePendente = ataqueTotal;
         arenaAtiva.ataquePendenteAlvo = oponenteArena.uid;
-        arenaAtiva.ataquePendentePropriedades = obterPropriedadesSkill(skill);
+        arenaAtiva.ataquePendentePropriedades = propsEfetivasSkill;
         arenaAtiva.ataquePendentePerc = percSkill;
 
         const resAtualOp = Number(oponenteArena.res);
@@ -778,7 +880,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 }
 
 // ─────────────────────────────────────────────
-// HANDLER PRINCIPAL DO COMBO (!atk, !def, !clash, !equip E COMBO MULTI-LINHA)
+// HANDLER PRINCIPAL DO COMBO (!atk, !def, !clash, !equip, !sup E COMBO MULTI-LINHA)
 // ─────────────────────────────────────────────
 async function handleComboCommands(sock, m, text, from) {
     const linhas = String(text || '')

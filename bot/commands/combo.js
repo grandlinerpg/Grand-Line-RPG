@@ -43,6 +43,8 @@ const PERCENTUAL_PROPRIEDADE = {
     contundente: 0.10
 };
 
+const ORDEM_ATRIBUTOS_EFEITO = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
+
 function obterCustoEssencia(rank) {
     const r = Number(rank) || 1;
     return ESSENCIAS_RANK[r] || r;
@@ -55,6 +57,53 @@ function normalizar(str) {
         .toLowerCase()
         .replace(/\s+/g, ' ')
         .trim();
+}
+
+function normalizarChaveAtributo(chave) {
+    const k = normalizar(chave);
+    if (['for', 'str', 'forca'].includes(k)) return 'str';
+    if (['res', 'resistencia'].includes(k)) return 'res';
+    if (['dex', 'destreza'].includes(k)) return 'dex';
+    if (['agi', 'agilidade'].includes(k)) return 'agi';
+    if (['stm', 'sta', 'stamina'].includes(k)) return 'sta';
+    if (['hp', 'vida'].includes(k)) return 'hp';
+    return null;
+}
+
+function obterRotuloAtributo(chaveNorm) {
+    const mapa = {
+        str: 'For',
+        res: 'Res',
+        dex: 'Dex',
+        agi: 'Agi',
+        sta: 'Stm',
+        hp: 'HP'
+    };
+    return mapa[chaveNorm] || chaveNorm;
+}
+
+function parseValorAtributo(valorRaw) {
+    if (valorRaw === undefined || valorRaw === null || valorRaw === '') return NaN;
+    if (typeof valorRaw === 'number') return valorRaw;
+    const limpo = String(valorRaw).trim().replace('%', '').replace(',', '.');
+    return Number(limpo);
+}
+
+function extrairModsAtributos(attrsObj) {
+    const mods = {};
+    if (!attrsObj || typeof attrsObj !== 'object') return mods;
+
+    for (const [chaveRaw, valorRaw] of Object.entries(attrsObj)) {
+        const chaveNorm = normalizarChaveAtributo(chaveRaw);
+        if (!chaveNorm) continue;
+
+        const mod = parseValorAtributo(valorRaw);
+        if (!Number.isFinite(mod) || mod === 0) continue;
+
+        mods[chaveNorm] = (mods[chaveNorm] || 0) + mod;
+    }
+
+    return mods;
 }
 
 function obterPropriedadesSkill(skill) {
@@ -152,12 +201,26 @@ function buscarEfeitoNoBanco(bancoEfeitos, nomeOuChave) {
     return null;
 }
 
-function formatarBlocoEfeitosSkill(skill, bancoEfeitos) {
+function garantirListaEfeitosAtivos(jogadorArena) {
+    if (!jogadorArena) return [];
+    if (!Array.isArray(jogadorArena.efeitosAtivos)) {
+        jogadorArena.efeitosAtivos = jogadorArena.efeitosAtivos && typeof jogadorArena.efeitosAtivos === 'object'
+            ? Object.values(jogadorArena.efeitosAtivos)
+            : [];
+    }
+    return jogadorArena.efeitosAtivos;
+}
+
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
-    const linhas = [];
+    const blocos = [];
     const vistos = new Set();
+    let skillAtributosUsados = false;
+    let algumComAtributos = false;
+
+    const modsSkill = extrairModsAtributos(skill?.atributos);
 
     for (const item of listaEfeitos) {
         const norm = normalizar(item);
@@ -174,10 +237,67 @@ function formatarBlocoEfeitosSkill(skill, bancoEfeitos) {
             : Math.floor(Number(duracaoRaw) || 0);
 
         const sufixoDuracao = duracao > 0 ? ` (1/${duracao})` : '';
-        linhas.push(emoji ? `> ${emoji} ${nome}${sufixoDuracao}` : `> ${nome}${sufixoDuracao}`);
+        const linhaTitulo = emoji ? `> ${emoji} ${nome}${sufixoDuracao}` : `> ${nome}${sufixoDuracao}`;
+        const linhasBloco = [linhaTitulo];
+
+        let mods = extrairModsAtributos(dadosEfeito?.atributos);
+        if (!Object.keys(mods).length && !skillAtributosUsados && Object.keys(modsSkill).length) {
+            mods = modsSkill;
+            skillAtributosUsados = true;
+        }
+
+        const deltasAplicados = {};
+
+        if (alvoArena && Object.keys(mods).length) {
+            for (const chaveNorm of ORDEM_ATRIBUTOS_EFEITO) {
+                const mod = mods[chaveNorm];
+                if (!mod) continue;
+
+                const valorAntes = Number(alvoArena[chaveNorm]) || 0;
+                const rotulo = obterRotuloAtributo(chaveNorm);
+                let valorDepois = valorAntes;
+
+                if (mod > 0) {
+                    valorDepois = valorAntes + mod;
+                    alvoArena[chaveNorm] = valorDepois;
+                    linhasBloco.push(`> ${rotulo}: ${valorAntes} + ${mod} = ${valorDepois}`);
+                } else {
+                    const absMod = Math.abs(mod);
+                    if (chaveNorm === 'hp') {
+                        valorDepois = Math.max(0, valorAntes - absMod);
+                        alvoArena[chaveNorm] = valorDepois;
+                        linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod} = ${valorDepois}`);
+                    } else {
+                        const reducao = Math.floor(valorAntes * (absMod / 100));
+                        valorDepois = Math.max(0, valorAntes - reducao);
+                        alvoArena[chaveNorm] = valorDepois;
+                        linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod}% = ${valorDepois}`);
+                    }
+                }
+
+                deltasAplicados[chaveNorm] = valorDepois - valorAntes;
+                algumComAtributos = true;
+            }
+        }
+
+        if (alvoArena && duracao > 0) {
+            const listaAtivos = garantirListaEfeitosAtivos(alvoArena);
+            listaAtivos.push({
+                chave: norm,
+                nome,
+                emoji,
+                duracao,
+                turnoAtivado: Number(turnoAtual) || 1,
+                origemSkill: String(skill?.nome || '').trim(),
+                atributos: Object.keys(mods).length ? mods : null,
+                deltasAplicados: Object.keys(deltasAplicados).length ? deltasAplicados : null
+            });
+        }
+
+        blocos.push(linhasBloco.join('\n'));
     }
 
-    return linhas.join('\n');
+    return blocos.join(algumComAtributos ? '\n\n' : '\n');
 }
 
 function buscarHabilidadePorNome(banco, nomeBusca) {
@@ -238,6 +358,14 @@ function obterAtributoBaseSkill(skill, tipo = 'atk', levelSkill = 1) {
     }
     const baseRank = ATRIBUTOS_RANK[rankValido] || {};
     const attrs = skill.atributos || {};
+    if (tipo === 'stm') {
+        const temEfeito = obterEfeitosSkill(skill).length > 0;
+        if (!temEfeito && attrs.stm !== undefined && attrs.stm !== null && attrs.stm !== '') {
+            const valStm = Number(attrs.stm);
+            if (Number.isFinite(valStm) && valStm > 0) return valStm;
+        }
+        return Number(baseRank.stm) || 0;
+    }
     if (attrs[tipo] !== undefined && attrs[tipo] !== null && attrs[tipo] !== '') {
         return Number(attrs[tipo]) || 0;
     }
@@ -470,7 +598,19 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     if (jogadorArena.res == null) jogadorArena.res = Number(statsBase.res) || 0;
     if (!jogadorArena.cooldowns || typeof jogadorArena.cooldowns !== 'object') jogadorArena.cooldowns = {};
 
+    const opInfo = playersData[oponenteArena.uid] || {};
+    const opStats = opInfo?.player?.stats || opInfo?.stats || {};
+
+    if (oponenteArena.str == null) oponenteArena.str = Number(opStats.str) || 0;
+    if (oponenteArena.agi == null) oponenteArena.agi = Number(opStats.agi) || 0;
+    if (oponenteArena.dex == null) oponenteArena.dex = Number(opStats.dex) || 0;
+    if (oponenteArena.hp == null) oponenteArena.hp = Number(opStats.hp) || 100;
+    if (oponenteArena.sta == null) oponenteArena.sta = Number(opStats.sta ?? opStats.stm) || 100;
+    if (oponenteArena.res == null) oponenteArena.res = Number(opStats.res) || 0;
+    if (!oponenteArena.cooldowns || typeof oponenteArena.cooldowns !== 'object') oponenteArena.cooldowns = {};
+
     const forAtual = Number(jogadorArena.str) || 0;
+    const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
 
     // ─────────────────────────────────────────────
     // PROCESSAMENTO DE EQUIPAMENTO (!equip)
@@ -489,7 +629,6 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         const idxEquipado = listaEquip.findIndex(
             eq => eq && (eq.id === skillId || normalizar(eq.nome) === normalizar(skill.nome))
         );
-        const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
 
         if (idxEquipado !== -1) {
             const equipAtual = listaEquip[idxEquipado];
@@ -596,7 +735,6 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         if (duracao >= 1) {
             legendaSup += `\n\n> Turno 1/${duracao}`;
-            const turnoAtual = Number(arenaAtiva.turnoAtual) || 1;
             const listaSup = garantirListaSuportes(jogadorArena);
             listaSup.push({
                 id: skillId,
@@ -607,7 +745,8 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             });
         }
 
-        const blocoEfeitosSup = formatarBlocoEfeitosSkill(skill, bancoEfeitos);
+        const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
+        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual);
         if (blocoEfeitosSup) {
             legendaSup += `\n\n${blocoEfeitosSup}`;
         }
@@ -698,14 +837,6 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     }
 
     const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
-    const opInfo = playersData[oponenteArena.uid] || {};
-    const opStats = opInfo.player?.stats || opInfo.stats || {};
-
-    if (oponenteArena.hp == null) oponenteArena.hp = Number(opStats.hp) || 100;
-    if (oponenteArena.res == null) oponenteArena.res = Number(opStats.res) || 0;
-    if (oponenteArena.sta == null) oponenteArena.sta = Number(opStats.sta ?? opStats.stm) || 100;
-    if (!oponenteArena.cooldowns || typeof oponenteArena.cooldowns !== 'object') oponenteArena.cooldowns = {};
-
     const nomeChaveCd = String(skill.nome).trim();
     const cdAtualSkill = Number(jogadorArena.cooldowns[nomeChaveCd] || 0);
 
@@ -784,7 +915,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                          `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
                          `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
 
-        const blocoEfeitosAtk = formatarBlocoEfeitosSkill(skill, bancoEfeitos);
+        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual);
         if (blocoEfeitosAtk) {
             legendaAtk += `\n\n${blocoEfeitosAtk}`;
         }

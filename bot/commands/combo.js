@@ -168,7 +168,13 @@ function formatarBlocoEfeitosSkill(skill, bancoEfeitos) {
         const emoji = String(dadosEfeito?.emoji || '').trim();
         const nome = String(dadosEfeito?.nome || item).trim();
 
-        linhas.push(emoji ? `> ${emoji} ${nome}` : `> ${nome}`);
+        const duracaoRaw = dadosEfeito?.duration;
+        const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
+            ? 0
+            : Math.floor(Number(duracaoRaw) || 0);
+
+        const sufixoDuracao = duracao > 0 ? ` (1/${duracao})` : '';
+        linhas.push(emoji ? `> ${emoji} ${nome}${sufixoDuracao}` : `> ${nome}${sufixoDuracao}`);
     }
 
     return linhas.join('\n');

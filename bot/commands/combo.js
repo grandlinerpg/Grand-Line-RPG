@@ -71,9 +71,41 @@ function obterPropriedadesSkill(skill) {
     return valores.map(v => normalizar(v)).filter(Boolean);
 }
 
-function obterPercentualResSkill(skill) {
+function obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades) {
     const props = obterPropriedadesSkill(skill);
-    if (!props.length) return 0.10;
+    if (!props.includes('equipamento')) return props;
+
+    const selecionados = Array.isArray(equipRes?.selecionados) ? equipRes.selecionados : [];
+    const propsEquip = [];
+
+    for (const eq of selecionados) {
+        let pEq = obterPropriedadesSkill(eq);
+        if (!pEq.length && bancoHabilidades && eq?.nome) {
+            const habEq = buscarHabilidadePorNome(bancoHabilidades, eq.nome);
+            if (habEq?.skill) pEq = obterPropriedadesSkill(habEq.skill);
+        }
+        for (const p of pEq) {
+            if (p && p !== 'equipamento' && !propsEquip.includes(p)) {
+                propsEquip.push(p);
+            }
+        }
+    }
+
+    const resultado = [];
+    for (const p of props) {
+        if (p === 'equipamento') {
+            for (const pe of propsEquip) {
+                if (!resultado.includes(pe)) resultado.push(pe);
+            }
+        } else if (!resultado.includes(p)) {
+            resultado.push(p);
+        }
+    }
+    return resultado;
+}
+
+function obterPercentualResPorPropriedades(props) {
+    if (!Array.isArray(props) || !props.length) return 0.10;
     let maior = null;
     for (const p of props) {
         if (PERCENTUAL_PROPRIEDADE[p] !== undefined) {
@@ -83,6 +115,10 @@ function obterPercentualResSkill(skill) {
         }
     }
     return maior !== null ? maior : 0.10;
+}
+
+function obterPercentualResSkill(skill) {
+    return obterPercentualResPorPropriedades(obterPropriedadesSkill(skill));
 }
 
 function entradasObjeto(obj) {
@@ -257,7 +293,7 @@ function obterRequisitosEquipamento(skill) {
 function resolverEquipamentoSkill(skill, jogadorArena, atributo = 'atk') {
     const requisitos = obterRequisitosEquipamento(skill);
     if (!requisitos.length) {
-        return { valido: true, valores: [], soma: 0 };
+        return { valido: true, valores: [], soma: 0, selecionados: [] };
     }
 
     const equipamentosAtivos = garantirListaEquipamentos(jogadorArena);
@@ -281,7 +317,7 @@ function resolverEquipamentoSkill(skill, jogadorArena, atributo = 'atk') {
             const soma = valores.reduce((acc, val) => acc + val, 0);
 
             if (!melhorOpcao || soma > melhorOpcao.soma) {
-                melhorOpcao = { valido: true, valores, soma };
+                melhorOpcao = { valido: true, valores, soma, selecionados };
             }
         }
     }
@@ -460,6 +496,7 @@ async function handleComboCommands(sock, m, text, from) {
                 nome: String(skill.nome).trim(),
                 modo: modoEquip,
                 tipo: tipoEquip,
+                propriedade: obterPropriedadesSkill(skill),
                 atkBase,
                 defBase,
                 description: descricao,
@@ -566,10 +603,19 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
+        // Validação de Equipamento Empunhado (para skills que exigem equipamento)
+        const atributoEquip = ehDef ? 'def' : 'atk';
+        const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
+        if (!equipRes.valido) {
+            await sock.sendMessage(from, { text: formatarErroEquipamento(skill.nome, equipRes.requisitos) }, { quoted: m });
+            return true;
+        }
+
+        const propsEfetivas = obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades);
+
         if (ehClash) {
             const propsAtaque = Array.isArray(arenaAtiva.ataquePendentePropriedades) ? arenaAtiva.ataquePendentePropriedades : [];
-            const propsClash = obterPropriedadesSkill(skill);
-            const temPropriedadeIgual = propsClash.some(p => propsAtaque.includes(p));
+            const temPropriedadeIgual = propsEfetivas.some(p => propsAtaque.includes(p));
 
             if (propsAtaque.length > 0 && !temPropriedadeIgual) {
                 await sock.sendMessage(from, {
@@ -577,14 +623,6 @@ async function handleComboCommands(sock, m, text, from) {
                 }, { quoted: m });
                 return true;
             }
-        }
-
-        // Validação de Equipamento Empunhado (para skills que exigem equipamento)
-        const atributoEquip = ehDef ? 'def' : 'atk';
-        const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
-        if (!equipRes.valido) {
-            await sock.sendMessage(from, { text: formatarErroEquipamento(skill.nome, equipRes.requisitos) }, { quoted: m });
-            return true;
         }
 
         const stmConsumo = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
@@ -667,7 +705,7 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
-        const percSkill = obterPercentualResSkill(skill);
+        const percSkill = obterPercentualResPorPropriedades(propsEfetivas);
         const percLabel = Math.round(percSkill * 100);
 
         // ─────────────────────────────────────────────
@@ -694,7 +732,7 @@ async function handleComboCommands(sock, m, text, from) {
 
             arenaAtiva.ataquePendente = ataqueTotal;
             arenaAtiva.ataquePendenteAlvo = oponenteArena.uid;
-            arenaAtiva.ataquePendentePropriedades = obterPropriedadesSkill(skill);
+            arenaAtiva.ataquePendentePropriedades = propsEfetivas;
             arenaAtiva.ataquePendentePerc = percSkill;
 
             const resAtualOp = Number(oponenteArena.res);

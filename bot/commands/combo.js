@@ -266,6 +266,34 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             efeitoExistente.turnoEfeito = 1;
             efeitoExistente.origemSkill = String(skill?.nome || '').trim();
             if (emoji) efeitoExistente.emoji = emoji;
+
+            const modsExibir = Object.keys(mods).length ? mods : (efeitoExistente.atributos || {});
+            if (alvoArena && Object.keys(modsExibir).length) {
+                for (const chaveNorm of ORDEM_ATRIBUTOS_EFEITO) {
+                    const mod = modsExibir[chaveNorm];
+                    if (!mod) continue;
+
+                    const valorAtual = Number(alvoArena[chaveNorm]) || 0;
+                    const deltaAnterior = Number(efeitoExistente.deltasAplicados?.[chaveNorm]) || 0;
+                    const valorAntes = Math.max(0, valorAtual - deltaAnterior);
+                    const valorDepois = valorAtual;
+                    const rotulo = obterRotuloAtributo(chaveNorm);
+
+                    if (mod > 0) {
+                        linhasBloco.push(`> ${rotulo}: ${valorAntes} + ${mod} = ${valorDepois}`);
+                    } else {
+                        const absMod = Math.abs(mod);
+                        if (chaveNorm === 'hp') {
+                            linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod} = ${valorDepois}`);
+                        } else {
+                            linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod}% = ${valorDepois}`);
+                        }
+                    }
+
+                    algumComAtributos = true;
+                }
+            }
+
             blocos.push(linhasBloco.join('\n'));
             continue;
         }

@@ -623,7 +623,7 @@ async function comecarCombateDeFato(grupoJid, sock) {
     const jogadorVezNome = bat.jogadorVez === 1 ? (bat.p1?.nome || 'Jogador 1') : (bat.p2?.nome || 'Jogador 2');
     const jogadorVezObj = bat.jogadorVez === 1 ? bat.p1 : bat.p2;
 
-    const msg = `🔄 *TURNO ${bat.turnoAtual}* 🔄\n\n` +
+    const msg = `🔄 *— TURNO ${bat.turnoAtual} —* 🔄\n\n` +
                 `VEZ DE *${jogadorVezNome.toUpperCase()}*\n\n` +
                 `> Essências: ${jogadorVezObj.essencias}\n` +
                 `> Término: ${horarioFim} (UTC-3)`;
@@ -986,7 +986,7 @@ async function handleCombatesCommands(sock, m, text, from) {
         const horarioFim = obterHorarioTermino(30);
         const essenciasAtuais = proximoJogadorObj?.essencias ?? calcularEssencias(bat.turnoAtual);
 
-        const msgNovoTurno = `🔄 *TURNO ${bat.turnoAtual}* 🔄\n\nVEZ DE *${nomeDoVez.toUpperCase()}*\n\n> Essências: ${essenciasAtuais}\n> Término: ${horarioFim} (UTC-3)`;
+        const msgNovoTurno = `🔄 *— TURNO ${bat.turnoAtual} —* 🔄\n\nVEZ DE *${nomeDoVez.toUpperCase()}*\n\n> Essências: ${essenciasAtuais}\n> Término: ${horarioFim} (UTC-3)`;
         await sock.sendMessage(from, { text: msgNovoTurno });
 
         // 3. Envia a Cooldown List do jogador que VAI JOGAR AGORA por último

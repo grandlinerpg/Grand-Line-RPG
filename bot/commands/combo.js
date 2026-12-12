@@ -211,7 +211,7 @@ function garantirListaEfeitosAtivos(jogadorArena) {
     return jogadorArena.efeitosAtivos;
 }
 
-function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1) {
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
@@ -230,6 +230,7 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
         const emoji = String(dadosEfeito?.emoji || '').trim();
         const nome = String(dadosEfeito?.nome || item).trim();
+        const nomeNorm = normalizar(nome);
 
         const duracaoRaw = dadosEfeito?.duration;
         const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
@@ -244,6 +245,29 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         if (!Object.keys(mods).length && !skillAtributosUsados && Object.keys(modsSkill).length) {
             mods = modsSkill;
             skillAtributosUsados = true;
+        }
+
+        const listaAtivos = (alvoArena && duracao > 0) ? garantirListaEfeitosAtivos(alvoArena) : null;
+        const efeitoExistente = (ehDebuff && listaAtivos)
+            ? listaAtivos.find(ef => {
+                if (!ef) return false;
+                const durEf = Math.floor(Number(ef.duracao) || 0);
+                const turnoEf = Number(ef.turnoEfeito) >= 1 ? Math.floor(Number(ef.turnoEfeito)) : 1;
+                if (durEf < 1 || turnoEf > durEf) return false;
+                const chaveEf = normalizar(ef.chave);
+                const nomeEf = normalizar(ef.nome);
+                return chaveEf === norm || nomeEf === nomeNorm || chaveEf === nomeNorm || nomeEf === norm;
+            })
+            : null;
+
+        if (efeitoExistente) {
+            efeitoExistente.duracao = duracao;
+            efeitoExistente.turnoAtivado = Number(turnoAtual) || 1;
+            efeitoExistente.turnoEfeito = 1;
+            efeitoExistente.origemSkill = String(skill?.nome || '').trim();
+            if (emoji) efeitoExistente.emoji = emoji;
+            blocos.push(linhasBloco.join('\n'));
+            continue;
         }
 
         const deltasAplicados = {};
@@ -280,14 +304,14 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             }
         }
 
-        if (alvoArena && duracao > 0) {
-            const listaAtivos = garantirListaEfeitosAtivos(alvoArena);
+        if (listaAtivos) {
             listaAtivos.push({
                 chave: norm,
                 nome,
                 emoji,
                 duracao,
                 turnoAtivado: Number(turnoAtual) || 1,
+                turnoEfeito: 1,
                 origemSkill: String(skill?.nome || '').trim(),
                 atributos: Object.keys(mods).length ? mods : null,
                 deltasAplicados: Object.keys(deltasAplicados).length ? deltasAplicados : null
@@ -746,7 +770,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         }
 
         const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
-        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual);
+        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual, categoriaSkill === 'suplementar');
         if (blocoEfeitosSup) {
             legendaSup += `\n\n${blocoEfeitosSup}`;
         }
@@ -915,7 +939,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                          `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
                          `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
 
-        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual);
+        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true);
         if (blocoEfeitosAtk) {
             legendaAtk += `\n\n${blocoEfeitosAtk}`;
         }

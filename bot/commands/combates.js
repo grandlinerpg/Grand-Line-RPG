@@ -365,7 +365,9 @@ function normalizarEfeitosJogador(playerObj) {
             turnoEfeito: Number(item.turnoEfeito) >= 1 ? Math.floor(Number(item.turnoEfeito)) : 1,
             origemSkill: String(item.origemSkill || '').trim(),
             atributos: item.atributos && typeof item.atributos === 'object' ? item.atributos : null,
-            deltasAplicados: item.deltasAplicados && typeof item.deltasAplicados === 'object' ? item.deltasAplicados : null
+            deltasAplicados: item.deltasAplicados && typeof item.deltasAplicados === 'object' ? item.deltasAplicados : null,
+            degradacaoResPorTurno: Number(item.degradacaoResPorTurno) || 0,
+            degradacaoPerc: Number(item.degradacaoPerc) || 0
         }))
         .filter(item => item.duracao >= 1);
     playerObj.efeitosAtivos = normalizada;
@@ -394,6 +396,18 @@ function avancarEfeitosAtivosJogador(arenaPlayer) {
     for (const ef of efeitos) {
         const proximoTurno = (Number(ef.turnoEfeito) || 1) + 1;
         if (proximoTurno <= ef.duracao) {
+            const modHp = Number(ef.atributos?.hp);
+            if (Number.isFinite(modHp) && modHp < 0) {
+                const hpAtual = Number(arenaPlayer.hp) || 0;
+                arenaPlayer.hp = Math.max(0, hpAtual - Math.abs(modHp));
+            }
+
+            const degRes = Number(ef.degradacaoResPorTurno);
+            if (Number.isFinite(degRes) && degRes > 0) {
+                const resAtual = Number(arenaPlayer.res) || 0;
+                arenaPlayer.res = Math.max(0, resAtual - degRes);
+            }
+
             restantes.push({
                 ...ef,
                 turnoEfeito: proximoTurno

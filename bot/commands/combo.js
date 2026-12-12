@@ -211,7 +211,7 @@ function garantirListaEfeitosAtivos(jogadorArena) {
     return jogadorArena.efeitosAtivos;
 }
 
-function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false) {
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
@@ -236,6 +236,13 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
             ? 0
             : Math.floor(Number(duracaoRaw) || 0);
+
+        const degradacaoPercRaw = parseValorAtributo(dadosEfeito?.degradation);
+        const degradacaoPerc = (Number.isFinite(degradacaoPercRaw) && degradacaoPercRaw > 0) ? degradacaoPercRaw : 0;
+        const temDegradacao = degradacaoPerc > 0 && Number(ataqueBaseDegradacao) > 0;
+        const valorDegradacao = temDegradacao
+            ? Math.floor(Number(ataqueBaseDegradacao) * (degradacaoPerc / 100))
+            : 0;
 
         const sufixoDuracao = duracao > 0 ? ` (1/${duracao})` : '';
         const linhaTitulo = emoji ? `> ${emoji} ${nome}${sufixoDuracao}` : `> ${nome}${sufixoDuracao}`;
@@ -266,6 +273,28 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             efeitoExistente.turnoEfeito = 1;
             efeitoExistente.origemSkill = String(skill?.nome || '').trim();
             if (emoji) efeitoExistente.emoji = emoji;
+
+            if (temDegradacao) {
+                const degAnterior = Number(efeitoExistente.degradacaoResPorTurno) || 0;
+                const degFinal = Math.max(degAnterior, valorDegradacao);
+
+                efeitoExistente.degradacaoResPorTurno = degFinal;
+                if (valorDegradacao >= degAnterior) {
+                    efeitoExistente.degradacaoPerc = degradacaoPerc;
+                }
+
+                if (alvoArena) {
+                    const resAntes = Number(alvoArena.res) || 0;
+                    const diferenca = Math.max(0, degFinal - degAnterior);
+                    const resDepois = Math.max(0, resAntes - diferenca);
+                    alvoArena.res = resDepois;
+
+                    const percExibir = efeitoExistente.degradacaoPerc || degradacaoPerc;
+                    const resVisualAntes = resDepois + degFinal;
+                    linhasBloco.push(`> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`);
+                    algumComAtributos = true;
+                }
+            }
 
             const modsExibir = Object.keys(mods).length ? mods : (efeitoExistente.atributos || {});
             if (alvoArena && Object.keys(modsExibir).length) {
@@ -299,6 +328,14 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         }
 
         const deltasAplicados = {};
+
+        if (alvoArena && temDegradacao) {
+            const resAntes = Number(alvoArena.res) || 0;
+            const resDepois = Math.max(0, resAntes - valorDegradacao);
+            alvoArena.res = resDepois;
+            linhasBloco.push(`> Res: ${resAntes} - ${valorDegradacao} (${degradacaoPerc}%) = ${resDepois}`);
+            algumComAtributos = true;
+        }
 
         if (alvoArena && Object.keys(mods).length) {
             for (const chaveNorm of ORDEM_ATRIBUTOS_EFEITO) {
@@ -342,7 +379,9 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
                 turnoEfeito: 1,
                 origemSkill: String(skill?.nome || '').trim(),
                 atributos: Object.keys(mods).length ? mods : null,
-                deltasAplicados: Object.keys(deltasAplicados).length ? deltasAplicados : null
+                deltasAplicados: Object.keys(deltasAplicados).length ? deltasAplicados : null,
+                degradacaoResPorTurno: temDegradacao ? valorDegradacao : 0,
+                degradacaoPerc: temDegradacao ? degradacaoPerc : 0
             });
         }
 
@@ -967,7 +1006,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                          `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
                          `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
 
-        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true);
+        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal);
         if (blocoEfeitosAtk) {
             legendaAtk += `\n\n${blocoEfeitosAtk}`;
         }

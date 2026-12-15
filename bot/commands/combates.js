@@ -9,17 +9,13 @@ const {
     obterJidEfetivo 
 } = require('../index');
 const { processarComandoWin } = require('./combates_win');
-const {
-    normalizarEfeitosJogador,
-    avancarEfeitosAtivosJogador,
-    formatarListaEfeitosAtivosCard
-} = require('./efeitos');
 
 const CLOUDINARY_BASE = 'https://res.cloudinary.com/djh45admn/image/upload/v1778334616';
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 const IMAGEM_PADRAO = 'https://res.cloudinary.com/djh45admn/image/upload/v1778336777/Picsart_26-05-07_12-17-03-057_nkedrn.png';
 
 const ORDEM_ATRIBUTOS_PASSIVA = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
+const ATRIBUTOS_REVERTIVEIS_EFEITO = ['str', 'res', 'dex', 'agi'];
 
 const batalhas = {};
 
@@ -348,6 +344,81 @@ function normalizarSuportesJogador(playerObj) {
         .filter(item => item.duracao >= 1);
     playerObj.suportesAtivos = normalizada;
     return normalizada;
+}
+
+function normalizarEfeitosJogador(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.efeitosAtivos;
+    if (!raw) {
+        playerObj.efeitosAtivos = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.nome)
+        .map(item => ({
+            chave: String(item.chave || normalizarTexto(item.nome)).trim(),
+            nome: String(item.nome).trim(),
+            emoji: String(item.emoji || '').trim(),
+            duracao: Math.floor(Number(item.duracao) || 0),
+            turnoAtivado: Number(item.turnoAtivado) || 1,
+            turnoEfeito: Number(item.turnoEfeito) >= 1 ? Math.floor(Number(item.turnoEfeito)) : 1,
+            origemSkill: String(item.origemSkill || '').trim(),
+            atributos: item.atributos && typeof item.atributos === 'object' ? item.atributos : null,
+            deltasAplicados: item.deltasAplicados && typeof item.deltasAplicados === 'object' ? item.deltasAplicados : null,
+            degradacaoResPorTurno: Number(item.degradacaoResPorTurno) || 0,
+            degradacaoPerc: Number(item.degradacaoPerc) || 0
+        }))
+        .filter(item => item.duracao >= 1);
+    playerObj.efeitosAtivos = normalizada;
+    return normalizada;
+}
+
+function reverterEfeitoNoJogador(arenaPlayer, efeito) {
+    if (!arenaPlayer || !efeito || !efeito.deltasAplicados || typeof efeito.deltasAplicados !== 'object') {
+        return;
+    }
+
+    for (const chaveNorm of ATRIBUTOS_REVERTIVEIS_EFEITO) {
+        const delta = Number(efeito.deltasAplicados[chaveNorm]);
+        if (!Number.isFinite(delta) || delta === 0) continue;
+
+        const valorAtual = Number(arenaPlayer[chaveNorm]) || 0;
+        arenaPlayer[chaveNorm] = Math.max(0, valorAtual - delta);
+    }
+}
+
+function avancarEfeitosAtivosJogador(arenaPlayer) {
+    const efeitos = normalizarEfeitosJogador(arenaPlayer);
+    if (!efeitos.length) return false;
+
+    const restantes = [];
+    for (const ef of efeitos) {
+        const proximoTurno = (Number(ef.turnoEfeito) || 1) + 1;
+        if (proximoTurno <= ef.duracao) {
+            const modHp = Number(ef.atributos?.hp);
+            if (Number.isFinite(modHp) && modHp < 0) {
+                const hpAtual = Number(arenaPlayer.hp) || 0;
+                arenaPlayer.hp = Math.max(0, hpAtual - Math.abs(modHp));
+            }
+
+            const degRes = Number(ef.degradacaoResPorTurno);
+            if (Number.isFinite(degRes) && degRes > 0) {
+                const resAtual = Number(arenaPlayer.res) || 0;
+                arenaPlayer.res = Math.max(0, resAtual - degRes);
+            }
+
+            restantes.push({
+                ...ef,
+                turnoEfeito: proximoTurno
+            });
+        } else {
+            reverterEfeitoNoJogador(arenaPlayer, ef);
+        }
+    }
+
+    arenaPlayer.efeitosAtivos = restantes;
+    return true;
 }
 
 function normalizarArenaDados(arenaObj) {
@@ -679,6 +750,21 @@ async function resetarArenaAguardando(grupoJid, batAtual) {
         turnoAtual: 0
     };
     await salvarArenaAtiva(grupoJid, arenaReset);
+}
+
+function formatarListaEfeitosAtivosCard(arenaPlayer) {
+    const efeitos = normalizarEfeitosJogador(arenaPlayer);
+    if (!efeitos.length) return '';
+
+    const linhas = efeitos
+        .filter(ef => ef.duracao >= 1 && ef.turnoEfeito <= ef.duracao)
+        .map(ef => {
+            const sufixo = `(${ef.turnoEfeito}/${ef.duracao})`;
+            return ef.emoji ? `> ${ef.emoji} ${ef.nome} ${sufixo}` : `> ${ef.nome} ${sufixo}`;
+        });
+
+    if (!linhas.length) return '';
+    return `\n\n${linhas.join('\n')}`;
 }
 
 function formatarListaGastosStm(arenaPlayer) {

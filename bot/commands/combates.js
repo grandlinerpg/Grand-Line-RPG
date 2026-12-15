@@ -10,12 +10,10 @@ const {
 } = require('../index');
 const { processarComandoWin } = require('./combates_win');
 const {
-    normalizarChaveAtributo,
-    obterRotuloAtributo,
     normalizarEfeitosJogador,
     avancarEfeitosAtivosJogador,
     formatarListaEfeitosAtivosCard
-} = require('./combates_efeitos');
+} = require('./efeitos');
 
 const CLOUDINARY_BASE = 'https://res.cloudinary.com/djh45admn/image/upload/v1778334616';
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
@@ -118,6 +116,29 @@ function buscarUidPlayer(playersData, idBuscado) {
 function entradasObjeto(obj) {
     if (!obj || typeof obj !== 'object') return [];
     return Object.entries(obj).filter(([, v]) => v && typeof v === 'object');
+}
+
+function normalizarChaveAtributo(chave) {
+    const k = normalizarTexto(chave);
+    if (['for', 'str', 'forca'].includes(k)) return 'str';
+    if (['res', 'resistencia'].includes(k)) return 'res';
+    if (['dex', 'destreza'].includes(k)) return 'dex';
+    if (['agi', 'agilidade'].includes(k)) return 'agi';
+    if (['stm', 'sta', 'stamina'].includes(k)) return 'sta';
+    if (['hp', 'vida'].includes(k)) return 'hp';
+    return null;
+}
+
+function obterRotuloAtributo(chaveNormalizada) {
+    const mapa = {
+        str: 'For',
+        res: 'Res',
+        dex: 'Dex',
+        agi: 'Agi',
+        sta: 'Stm',
+        hp: 'HP'
+    };
+    return mapa[chaveNormalizada] || chaveNormalizada;
 }
 
 function listarSkillsPassivasJogador(playerInfo, bancoHabilidades) {

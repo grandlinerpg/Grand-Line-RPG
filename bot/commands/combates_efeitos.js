@@ -1,7 +1,7 @@
 const ORDEM_ATRIBUTOS_EFEITO = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
 const ATRIBUTOS_REVERTIVEIS_EFEITO = ['str', 'res', 'dex', 'agi'];
 
-function normalizar(str) {
+function normalizarTexto(str) {
     return String(str || '')
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -16,7 +16,7 @@ function entradasObjeto(obj) {
 }
 
 function normalizarChaveAtributo(chave) {
-    const k = normalizar(chave);
+    const k = normalizarTexto(chave);
     if (['for', 'str', 'forca'].includes(k)) return 'str';
     if (['res', 'resistencia'].includes(k)) return 'res';
     if (['dex', 'destreza'].includes(k)) return 'dex';
@@ -83,11 +83,11 @@ function obterEfeitosSkill(skill) {
 
 function buscarEfeitoNoBanco(bancoEfeitos, nomeOuChave) {
     if (!bancoEfeitos || typeof bancoEfeitos !== 'object') return null;
-    const termo = normalizar(nomeOuChave);
+    const termo = normalizarTexto(nomeOuChave);
     if (!termo) return null;
 
     for (const [chave, efeito] of entradasObjeto(bancoEfeitos)) {
-        if (normalizar(chave) === termo || (efeito.nome && normalizar(efeito.nome) === termo)) {
+        if (normalizarTexto(chave) === termo || (efeito.nome && normalizarTexto(efeito.nome) === termo)) {
             return efeito;
         }
     }
@@ -115,7 +115,7 @@ function normalizarEfeitosJogador(playerObj) {
     const normalizada = lista
         .filter(item => item && typeof item === 'object' && item.nome)
         .map(item => ({
-            chave: String(item.chave || normalizar(item.nome)).trim(),
+            chave: String(item.chave || normalizarTexto(item.nome)).trim(),
             nome: String(item.nome).trim(),
             emoji: String(item.emoji || '').trim(),
             duracao: Math.floor(Number(item.duracao) || 0),
@@ -206,14 +206,14 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
     const modsSkill = extrairModsAtributos(skill?.atributos);
 
     for (const item of listaEfeitos) {
-        const norm = normalizar(item);
+        const norm = normalizarTexto(item);
         if (!norm || vistos.has(norm)) continue;
         vistos.add(norm);
 
         const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
         const emoji = String(dadosEfeito?.emoji || '').trim();
         const nome = String(dadosEfeito?.nome || item).trim();
-        const nomeNorm = normalizar(nome);
+        const nomeNorm = normalizarTexto(nome);
 
         const duracaoRaw = dadosEfeito?.duration;
         const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
@@ -244,8 +244,8 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
                 const durEf = Math.floor(Number(ef.duracao) || 0);
                 const turnoEf = Number(ef.turnoEfeito) >= 1 ? Math.floor(Number(ef.turnoEfeito)) : 1;
                 if (durEf < 1 || turnoEf > durEf) return false;
-                const chaveEf = normalizar(ef.chave);
-                const nomeEf = normalizar(ef.nome);
+                const chaveEf = normalizarTexto(ef.chave);
+                const nomeEf = normalizarTexto(ef.nome);
                 return chaveEf === norm || nomeEf === nomeNorm || chaveEf === nomeNorm || nomeEf === norm;
             })
             : null;
@@ -375,12 +375,6 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
 }
 
 module.exports = {
-    ORDEM_ATRIBUTOS_EFEITO,
-    ATRIBUTOS_REVERTIVEIS_EFEITO,
-    normalizarChaveAtributo,
-    obterRotuloAtributo,
-    parseValorAtributo,
-    extrairModsAtributos,
     obterEfeitosSkill,
     buscarEfeitoNoBanco,
     garantirListaEfeitosAtivos,

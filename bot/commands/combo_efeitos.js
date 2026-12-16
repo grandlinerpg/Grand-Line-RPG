@@ -103,7 +103,7 @@ function garantirListaEfeitosAtivos(jogadorArena) {
     return jogadorArena.efeitosAtivos;
 }
 
-function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0) {
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
@@ -160,6 +160,9 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             : null;
 
         if (efeitoExistente) {
+            const degAnterior = Number(efeitoExistente.degradacaoResPorTurno) || 0;
+            const percAnterior = Number(efeitoExistente.degradacaoPerc) || 0;
+
             efeitoExistente.duracao = duracao;
             efeitoExistente.turnoAtivado = Number(turnoAtual) || 1;
             efeitoExistente.turnoEfeito = 1;
@@ -167,7 +170,6 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             if (emoji) efeitoExistente.emoji = emoji;
 
             if (temDegradacao) {
-                const degAnterior = Number(efeitoExistente.degradacaoResPorTurno) || 0;
                 const degFinal = Math.max(degAnterior, valorDegradacao);
 
                 efeitoExistente.degradacaoResPorTurno = degFinal;
@@ -179,12 +181,27 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
                     const resAntes = Number(alvoArena.res) || 0;
                     const diferenca = Math.max(0, degFinal - degAnterior);
                     const resDepois = Math.max(0, resAntes - diferenca);
+                    const resDescontada = resAntes - resDepois;
                     alvoArena.res = resDepois;
 
                     const percExibir = efeitoExistente.degradacaoPerc || degradacaoPerc;
                     const resVisualAntes = resDepois + degFinal;
                     linhasBloco.push(`> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`);
                     algumComAtributos = true;
+
+                    if (Array.isArray(registroDegradacoes)) {
+                        registroDegradacoes.push({
+                            chave: norm,
+                            nome,
+                            emoji,
+                            duracao,
+                            degradacaoPerc,
+                            eraExistente: true,
+                            degAnterior,
+                            percAnterior,
+                            resDescontada
+                        });
+                    }
                 }
             }
 
@@ -224,9 +241,24 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         if (alvoArena && temDegradacao) {
             const resAntes = Number(alvoArena.res) || 0;
             const resDepois = Math.max(0, resAntes - valorDegradacao);
+            const resDescontada = resAntes - resDepois;
             alvoArena.res = resDepois;
             linhasBloco.push(`> Res: ${resAntes} - ${valorDegradacao} (${degradacaoPerc}%) = ${resDepois}`);
             algumComAtributos = true;
+
+            if (Array.isArray(registroDegradacoes)) {
+                registroDegradacoes.push({
+                    chave: norm,
+                    nome,
+                    emoji,
+                    duracao,
+                    degradacaoPerc,
+                    eraExistente: false,
+                    degAnterior: 0,
+                    percAnterior: 0,
+                    resDescontada
+                });
+            }
         }
 
         if (alvoArena && Object.keys(mods).length) {
@@ -283,6 +315,90 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
     return blocos.join(algumComAtributos ? '\n\n' : '\n');
 }
 
+function reverterDegradacoesAtaque(alvoArena, listaDegradacoes) {
+    if (!alvoArena || !Array.isArray(listaDegradacoes) || !listaDegradacoes.length) return;
+    const listaAtivos = garantirListaEfeitosAtivos(alvoArena);
+
+    for (const deg of listaDegradacoes) {
+        const resDescontada = Number(deg.resDescontada) || 0;
+        if (resDescontada > 0) {
+            alvoArena.res = Math.min(100, (Number(alvoArena.res) || 0) + resDescontada);
+        }
+
+        const chaveNorm = normalizar(deg.chave);
+        const nomeNorm = normalizar(deg.nome);
+        const ef = listaAtivos.find(e => e && (normalizar(e.chave) === chaveNorm || normalizar(e.nome) === nomeNorm));
+        if (ef) {
+            if (deg.eraExistente) {
+                ef.degradacaoResPorTurno = Number(deg.degAnterior) || 0;
+                ef.degradacaoPerc = Number(deg.percAnterior) || 0;
+            } else {
+                ef.degradacaoResPorTurno = 0;
+            }
+        }
+    }
+}
+
+function recalcularDegradacoesNaDefesa(alvoArena, listaDegradacoes, danoRestante) {
+    if (!alvoArena || !Array.isArray(listaDegradacoes) || !listaDegradacoes.length) return '';
+    const listaAtivos = garantirListaEfeitosAtivos(alvoArena);
+    const blocos = [];
+
+    for (const deg of listaDegradacoes) {
+        const degradacaoPerc = Number(deg.degradacaoPerc) || 0;
+        const novoValorDeg = danoRestante > 0
+            ? Math.floor(Number(danoRestante) * (degradacaoPerc / 100))
+            : 0;
+
+        const duracao = Math.floor(Number(deg.duracao) || 0);
+        const sufixoDuracao = duracao > 0 ? ` (1/${duracao})` : '';
+        const linhaTitulo = deg.emoji
+            ? `> ${deg.emoji} ${deg.nome}${sufixoDuracao}`
+            : `> ${deg.nome}${sufixoDuracao}`;
+
+        const chaveNorm = normalizar(deg.chave);
+        const nomeNorm = normalizar(deg.nome);
+        const idxEf = listaAtivos.findIndex(e => e && (normalizar(e.chave) === chaveNorm || normalizar(e.nome) === nomeNorm));
+        const ef = idxEf !== -1 ? listaAtivos[idxEf] : null;
+
+        if (deg.eraExistente) {
+            const degAnterior = Number(deg.degAnterior) || 0;
+            const degFinal = Math.max(degAnterior, novoValorDeg);
+            const percExibir = novoValorDeg >= degAnterior ? degradacaoPerc : (Number(deg.percAnterior) || degradacaoPerc);
+
+            if (ef) {
+                ef.degradacaoResPorTurno = degFinal;
+                ef.degradacaoPerc = percExibir;
+            }
+
+            const resAntes = Number(alvoArena.res) || 0;
+            const diferenca = Math.max(0, degFinal - degAnterior);
+            const resDepois = Math.max(0, resAntes - diferenca);
+            alvoArena.res = resDepois;
+
+            const resVisualAntes = resDepois + degFinal;
+            blocos.push(`${linhaTitulo}\n> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`);
+        } else {
+            const resAntes = Number(alvoArena.res) || 0;
+            const resDepois = Math.max(0, resAntes - novoValorDeg);
+            alvoArena.res = resDepois;
+
+            if (ef) {
+                if (danoRestante <= 0 && !ef.atributos) {
+                    listaAtivos.splice(idxEf, 1);
+                } else {
+                    ef.degradacaoResPorTurno = novoValorDeg;
+                    ef.degradacaoPerc = degradacaoPerc;
+                }
+            }
+
+            blocos.push(`${linhaTitulo}\n> Res: ${resAntes} - ${novoValorDeg} (${degradacaoPerc}%) = ${resDepois}`);
+        }
+    }
+
+    return blocos.join('\n\n');
+}
+
 module.exports = {
     ORDEM_ATRIBUTOS_EFEITO,
     normalizarChaveAtributo,
@@ -292,5 +408,7 @@ module.exports = {
     obterEfeitosSkill,
     buscarEfeitoNoBanco,
     garantirListaEfeitosAtivos,
-    aplicarEFormatarEfeitosSkill
+    aplicarEFormatarEfeitosSkill,
+    reverterDegradacoesAtaque,
+    recalcularDegradacoesNaDefesa
 };

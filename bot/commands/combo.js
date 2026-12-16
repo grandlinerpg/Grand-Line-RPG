@@ -852,4 +852,175 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             jogadorArena.hp = Math.min(100, Number(jogadorArena.hp) + danoHpAnterior);
         }
 
-        const hp
+        const hpAtual = Number(jogadorArena.hp);
+        let danoHp = 0;
+        let reducaoRes = 0;
+        let resRestante = resAtual;
+        let hpRestante = hpAtual;
+        let textoResumoClash = `Você utilizou uma skill ofensiva para chocar diretamente com o ataque rival!`;
+
+        if (ataqueRecebido > 0) {
+            if (clashTotal >= ataqueRecebido) {
+                textoResumoClash = `Sua investida anulou completamente o ataque rival!`;
+            } else {
+                const diferencaDano = ataqueRecebido - clashTotal;
+                reducaoRes = Math.floor(diferencaDano * percAtaqueRecebido);
+                resRestante = Math.max(0, resAtual - reducaoRes);
+
+                if (diferencaDano > resAtual) {
+                    danoHp = diferencaDano - resAtual;
+                    hpRestante = Math.max(0, hpAtual - danoHp);
+                }
+
+                jogadorArena.res = resRestante;
+                jogadorArena.hp = hpRestante;
+
+                textoResumoClash = danoHp > 0
+                    ? `O ataque rival era mais forte, e a sobra passou causando ${danoHp} de dano ao HP!`
+                    : `O ataque rival superou o seu clash, atingindo apenas sua Resistência.`;
+            }
+        }
+
+        arenaAtiva.acoesTurno[chaveTurnoJogador].clash = true;
+        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
+        jogadorArena.cooldowns['Counter-Clash'] = 2;
+        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
+        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
+
+        const partesClash = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
+
+        const legendaClash = `*${skillNomeFormatado}*\n\n` +
+                             `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
+                             `${textoResumoClash}\n\n` +
+                             `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}\n` +
+                             `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
+
+        return { ok: true, skill, legenda: legendaClash, checarDerrota: true };
+    }
+
+    return { ok: false, erro: '❌ Comando inválido.' };
+}
+
+// ─────────────────────────────────────────────
+// HANDLER PRINCIPAL DO COMBO (!atk, !def, !clash, !equip, !sup E COMBO MULTI-LINHA)
+// ─────────────────────────────────────────────
+async function handleComboCommands(sock, m, text, from) {
+    const linhas = String(text || '')
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(Boolean);
+
+    if (!linhas.length) return false;
+
+    const primeiraAcao = parsearLinhaCombo(linhas[0]);
+    if (!primeiraAcao || primeiraAcao.tipo === 'prox') return false;
+
+    const ehMultiLinha = linhas.length > 1;
+    const acoes = [];
+    let temProx = false;
+
+    for (let i = 0; i < linhas.length; i++) {
+        const parsed = parsearLinhaCombo(linhas[i]);
+        if (!parsed) {
+            await sock.sendMessage(from, {
+                text: `❌ *Combo anulado!*\n\nComando inválido na linha ${i + 1}: "${linhas[i]}"`
+            }, { quoted: m });
+            return true;
+        }
+        if (parsed.tipo === 'prox') {
+            if (i !== linhas.length - 1) {
+                await sock.sendMessage(from, {
+                    text: `❌ *Combo anulado!*\n\nO comando *!prox* só pode ser usado na última linha do combo.`
+                }, { quoted: m });
+                return true;
+            }
+            temProx = true;
+            continue;
+        }
+        if (!parsed.nomeHabilidade) {
+            const msgErro = `⚠️ Uso correto: \`${parsed.prefixo} <Nome da Habilidade>\``;
+            await sock.sendMessage(from, {
+                text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${msgErro}` : msgErro
+            }, { quoted: m });
+            return true;
+        }
+        acoes.push(parsed);
+    }
+
+    try {
+        const senderId = obterJidEfetivo(m, from);
+        const arenaAtiva = await obterArenaAtiva(from);
+
+        if (!arenaAtiva || arenaAtiva.fase !== 'em_combate') {
+            const msgErro = '❌ Não há combate em andamento neste grupo!';
+            await sock.sendMessage(from, {
+                text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${msgErro}` : msgErro
+            }, { quoted: m });
+            return true;
+        }
+
+        const [habilidadesRes, playersRes, efeitosRes] = await Promise.all([
+            axios.get(`${FIREBASE_URL}/habilidades.json`),
+            axios.get(`${FIREBASE_URL}/players.json`),
+            axios.get(`${FIREBASE_URL}/efeitos.json`).catch(() => ({ data: {} }))
+        ]);
+
+        const bancoHabilidades = habilidadesRes.data || {};
+        const playersData = playersRes.data || {};
+        const bancoEfeitos = efeitosRes.data || {};
+
+        const arenaClone = clonarArena(arenaAtiva);
+        const resultados = [];
+        let deveChecarDerrota = false;
+
+        for (const acao of acoes) {
+            const res = executarAcaoNaArena(arenaClone, bancoHabilidades, playersData, senderId, acao, bancoEfeitos);
+            if (!res.ok) {
+                await sock.sendMessage(from, {
+                    text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${res.erro}` : res.erro
+                }, { quoted: m });
+                return true;
+            }
+            resultados.push(res);
+            if (res.checarDerrota) deveChecarDerrota = true;
+        }
+
+        const imagens = await Promise.all(
+            resultados.map(item => item.legenda ? baixarImagemHabilidade(item.skill) : Promise.resolve(null))
+        );
+
+        await salvarArenaAtiva(from, arenaClone);
+
+        for (let i = 0; i < resultados.length; i++) {
+            const item = resultados[i];
+            if (!item.legenda) continue;
+            const imagemBuffer = imagens[i];
+            if (imagemBuffer) {
+                await sock.sendMessage(from, { image: imagemBuffer, caption: item.legenda });
+            } else {
+                await sock.sendMessage(from, { text: item.legenda });
+            }
+        }
+
+        if (deveChecarDerrota) {
+            const numVez = arenaClone.jogadorVez || 1;
+            const jogadorArena = numVez === 1 ? arenaClone.p1 : arenaClone.p2;
+            const derrotado = await checarDerrotaPorStatus(sock, m, from, jogadorArena);
+            if (derrotado) return true;
+        }
+
+        if (temProx) {
+            await handleCombatesCommands(sock, m, '!prox', from);
+        }
+
+        return true;
+    } catch (e) {
+        console.error('Erro ao executar comandos no combo.js:', e);
+        await sock.sendMessage(from, { text: '❌ Ocorreu um erro ao processar o comando.' }, { quoted: m });
+        return true;
+    }
+}
+
+module.exports = {
+    handleComboCommands
+};

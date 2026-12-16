@@ -1,7 +1,7 @@
 const axios = require('axios');
 const { FIREBASE_URL, obterJidEfetivo } = require('../index');
 const { obterArenaAtiva, buscarUidPlayer, limparId, salvarArenaAtiva, handleCombatesCommands, calcularEssencias } = require('./combates');
-const { obterEfeitosSkill, aplicarEFormatarEfeitosSkill } = require('./combo_efeitos');
+const { obterEfeitosSkill, aplicarEFormatarEfeitosSkill, reverterDegradacoesAtaque, recalcularDegradacoesNaDefesa } = require('./combo_efeitos');
 
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 
@@ -701,6 +701,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         arenaAtiva.ataquePendenteAlvo = oponenteArena.uid;
         arenaAtiva.ataquePendentePropriedades = propsEfetivasSkill;
         arenaAtiva.ataquePendentePerc = percSkill;
+        delete arenaAtiva.ataquePendenteDegradacoes;
 
         const resAtualOp = Number(oponenteArena.res);
         const hpAtualOp = Number(oponenteArena.hp);
@@ -730,20 +731,17 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
 
-        const linhaResAtk = reducaoRes > 0
-            ? `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}`
-            : `> Res: Intacto`;
-        const linhaHpAtk = danoHp > 0
-            ? `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`
-            : `> HP: Intacto`;
-
         let legendaAtk = `*${skillNomeFormatado}*\n\n` +
                          `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
                          `${textoResumoSimulado}\n\n` +
-                         `${linhaResAtk}\n` +
-                         `${linhaHpAtk}`;
+                         `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
+                         `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
 
-        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal);
+        const degradacoesAplicadas = [];
+        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal, degradacoesAplicadas);
+        if (degradacoesAplicadas.length) {
+            arenaAtiva.ataquePendenteDegradacoes = degradacoesAplicadas;
+        }
         if (blocoEfeitosAtk) {
             legendaAtk += `\n\n${blocoEfeitosAtk}`;
         }
@@ -761,13 +759,20 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         let ataqueRecebido = 0;
         let percAtaqueRecebido = percSkill;
+        let degradacoesRecebidas = [];
         if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid) {
             ataqueRecebido = arenaAtiva.ataquePendente;
             percAtaqueRecebido = Number(arenaAtiva.ataquePendentePerc) || percSkill;
+            degradacoesRecebidas = Array.isArray(arenaAtiva.ataquePendenteDegradacoes) ? arenaAtiva.ataquePendenteDegradacoes : [];
             delete arenaAtiva.ataquePendente;
             delete arenaAtiva.ataquePendenteAlvo;
             delete arenaAtiva.ataquePendentePropriedades;
             delete arenaAtiva.ataquePendentePerc;
+            delete arenaAtiva.ataquePendenteDegradacoes;
+        }
+
+        if (degradacoesRecebidas.length) {
+            reverterDegradacoesAtaque(jogadorArena, degradacoesRecebidas);
         }
 
         const percDefLabel = Math.round(percAtaqueRecebido * 100);
@@ -788,11 +793,12 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         let reducaoRes = 0;
         let resRestante = resAtual;
         let hpRestante = hpAtual;
+        let danoRestante = 0;
         let textoResumoDef = `Sua Defesa bloqueou totalmente o ataque!`;
 
         if (ataqueRecebido > 0) {
             if (ataqueRecebido > defTotal) {
-                const danoRestante = ataqueRecebido - defTotal;
+                danoRestante = ataqueRecebido - defTotal;
                 reducaoRes = Math.floor(danoRestante * percAtaqueRecebido);
                 resRestante = Math.max(0, resAtual - reducaoRes);
 
@@ -808,6 +814,8 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                     ? `Seu ataque passou a Defesa e me tirou ${danoHp} pontos de HP!`
                     : `Seu ataque superou a Defesa, mas atingiu apenas a Resistência!`;
             } else {
+                jogadorArena.res = resAtual;
+                jogadorArena.hp = hpAtual;
                 textoResumoDef = `Sua Defesa absorveu completamente o ataque recebido!`;
             }
         }
@@ -819,18 +827,18 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesDef = [defSkill, ...equipRes.valores, `${metadeFor} (50% For)`];
 
-        const linhaResDef = reducaoRes > 0
-            ? `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}`
-            : `> Res: Intacto`;
-        const linhaHpDef = danoHp > 0
-            ? `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`
-            : `> HP: Intacto`;
+        let legendaDef = `*${skillNomeFormatado}*\n\n` +
+                         `> Def: ${partesDef.join(' + ')} = ${defTotal}\n\n` +
+                         `${textoResumoDef}\n\n` +
+                         `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}\n` +
+                         `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
 
-        const legendaDef = `*${skillNomeFormatado}*\n\n` +
-                           `> Def: ${partesDef.join(' + ')} = ${defTotal}\n\n` +
-                           `${textoResumoDef}\n\n` +
-                           `${linhaResDef}\n` +
-                           `${linhaHpDef}`;
+        if (degradacoesRecebidas.length) {
+            const blocoDegDef = recalcularDegradacoesNaDefesa(jogadorArena, degradacoesRecebidas, danoRestante);
+            if (blocoDegDef) {
+                legendaDef += `\n\n${blocoDegDef}`;
+            }
+        }
 
         return { ok: true, skill, legenda: legendaDef, checarDerrota: true };
     }
@@ -851,6 +859,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             delete arenaAtiva.ataquePendenteAlvo;
             delete arenaAtiva.ataquePendentePropriedades;
             delete arenaAtiva.ataquePendentePerc;
+            delete arenaAtiva.ataquePendenteDegradacoes;
         }
 
         const percClashLabel = Math.round(percAtaqueRecebido * 100);
@@ -903,18 +912,11 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesClash = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
 
-        const linhaResClash = reducaoRes > 0
-            ? `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}`
-            : `> Res: Intacto`;
-        const linhaHpClash = danoHp > 0
-            ? `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`
-            : `> HP: Intacto`;
-
         const legendaClash = `*${skillNomeFormatado}*\n\n` +
                              `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
                              `${textoResumoClash}\n\n` +
-                             `${linhaResClash}\n` +
-                             `${linhaHpClash}`;
+                             `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}\n` +
+                             `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
 
         return { ok: true, skill, legenda: legendaClash, checarDerrota: true };
     }

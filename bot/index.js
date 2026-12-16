@@ -103,6 +103,7 @@ const { handleLocalizacaoCommands } = require('./commands/localizacao');
 const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
 const { handleComboCommands } = require('./commands/combo');
+const { handleCardCommands } = require('./commands/card');
 
 // ORDEM DE ENCAMINHAMENTO DOS COMANDOS (a mesma de sempre: o primeiro que responder true encerra)
 const HANDLERS = [
@@ -121,7 +122,8 @@ const HANDLERS = [
     handleResetCommand,
     handleInventarioCommands,
     handleAtividadesInfoCommands,
-    handleComboCommands
+    handleComboCommands,
+    handleCardCommands
 ].filter((fn) => typeof fn === 'function');
 
 // PROTEÇÃO CONTRA QUEDAS POR ERROS NÃO TRATADOS (evita o processo morrer e derrubar a conexão)

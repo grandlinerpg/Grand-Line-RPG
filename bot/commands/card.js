@@ -103,9 +103,8 @@ async function enviarCardJogador(sock, from, playerInfo) {
 async function handleCardCommands(sock, m, text, from) {
     const cmd = String(text || '').trim().toLowerCase();
 
-    if (cmd === '!card' || cmd.startsWith('!card ')) {
-        const mentionedJid = m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-        const targetId = mentionedJid || obterJidEfetivo(m, from);
+    if (cmd === '!card') {
+        const targetId = obterJidEfetivo(m, from);
 
         let playersData = {};
         try {
@@ -119,10 +118,7 @@ async function handleCardCommands(sock, m, text, from) {
 
         const uid = buscarUidPlayer(playersData, targetId);
         if (!uid || !playersData[uid]) {
-            const msgErro = mentionedJid
-                ? '❌ O jogador mencionado não foi encontrado no banco de dados.'
-                : '❌ Você não possui um personagem cadastrado no banco de dados.';
-            await sock.sendMessage(from, { text: msgErro }, { quoted: m });
+            await sock.sendMessage(from, { text: '❌ Você não possui um personagem cadastrado no banco de dados.' }, { quoted: m });
             return true;
         }
 

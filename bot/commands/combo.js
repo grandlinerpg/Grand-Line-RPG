@@ -730,11 +730,18 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
 
+        const linhaResAtk = reducaoRes > 0
+            ? `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}`
+            : `> Res: Intacto`;
+        const linhaHpAtk = danoHp > 0
+            ? `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`
+            : `> HP: Intacto`;
+
         let legendaAtk = `*${skillNomeFormatado}*\n\n` +
                          `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
                          `${textoResumoSimulado}\n\n` +
-                         `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}\n` +
-                         `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
+                         `${linhaResAtk}\n` +
+                         `${linhaHpAtk}`;
 
         const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal);
         if (blocoEfeitosAtk) {
@@ -812,11 +819,18 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesDef = [defSkill, ...equipRes.valores, `${metadeFor} (50% For)`];
 
+        const linhaResDef = reducaoRes > 0
+            ? `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}`
+            : `> Res: Intacto`;
+        const linhaHpDef = danoHp > 0
+            ? `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`
+            : `> HP: Intacto`;
+
         const legendaDef = `*${skillNomeFormatado}*\n\n` +
                            `> Def: ${partesDef.join(' + ')} = ${defTotal}\n\n` +
                            `${textoResumoDef}\n\n` +
-                           `> Res: ${resAtual} - ${reducaoRes} (${percDefLabel}%) = ${resRestante}\n` +
-                           `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
+                           `${linhaResDef}\n` +
+                           `${linhaHpDef}`;
 
         return { ok: true, skill, legenda: legendaDef, checarDerrota: true };
     }
@@ -889,11 +903,18 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const partesClash = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
 
+        const linhaResClash = reducaoRes > 0
+            ? `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}`
+            : `> Res: Intacto`;
+        const linhaHpClash = danoHp > 0
+            ? `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`
+            : `> HP: Intacto`;
+
         const legendaClash = `*${skillNomeFormatado}*\n\n` +
                              `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
                              `${textoResumoClash}\n\n` +
-                             `> Res: ${resAtual} - ${reducaoRes} (${percClashLabel}%) = ${resRestante}\n` +
-                             `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
+                             `${linhaResClash}\n` +
+                             `${linhaHpClash}`;
 
         return { ok: true, skill, legenda: legendaClash, checarDerrota: true };
     }

@@ -186,7 +186,11 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
 
                     const percExibir = efeitoExistente.degradacaoPerc || degradacaoPerc;
                     const resVisualAntes = resDepois + degFinal;
-                    linhasBloco.push(`> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`);
+                    linhasBloco.push(
+                        degFinal === 0
+                            ? `> Res: Intacto`
+                            : `> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`
+                    );
                     algumComAtributos = true;
 
                     if (Array.isArray(registroDegradacoes)) {
@@ -221,7 +225,9 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
                         linhasBloco.push(`> ${rotulo}: ${valorAntes} + ${mod} = ${valorDepois}`);
                     } else {
                         const absMod = Math.abs(mod);
-                        if (chaveNorm === 'hp') {
+                        if (valorDepois === valorAntes) {
+                            linhasBloco.push(`> ${rotulo}: Intacto`);
+                        } else if (chaveNorm === 'hp') {
                             linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod} = ${valorDepois}`);
                         } else {
                             linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod}% = ${valorDepois}`);
@@ -243,7 +249,11 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             const resDepois = Math.max(0, resAntes - valorDegradacao);
             const resDescontada = resAntes - resDepois;
             alvoArena.res = resDepois;
-            linhasBloco.push(`> Res: ${resAntes} - ${valorDegradacao} (${degradacaoPerc}%) = ${resDepois}`);
+            linhasBloco.push(
+                valorDegradacao === 0
+                    ? `> Res: Intacto`
+                    : `> Res: ${resAntes} - ${valorDegradacao} (${degradacaoPerc}%) = ${resDepois}`
+            );
             algumComAtributos = true;
 
             if (Array.isArray(registroDegradacoes)) {
@@ -279,12 +289,20 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
                     if (chaveNorm === 'hp') {
                         valorDepois = Math.max(0, valorAntes - absMod);
                         alvoArena[chaveNorm] = valorDepois;
-                        linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod} = ${valorDepois}`);
+                        linhasBloco.push(
+                            absMod === 0 || valorDepois === valorAntes
+                                ? `> ${rotulo}: Intacto`
+                                : `> ${rotulo}: ${valorAntes} - ${absMod} = ${valorDepois}`
+                        );
                     } else {
                         const reducao = Math.floor(valorAntes * (absMod / 100));
                         valorDepois = Math.max(0, valorAntes - reducao);
                         alvoArena[chaveNorm] = valorDepois;
-                        linhasBloco.push(`> ${rotulo}: ${valorAntes} - ${absMod}% = ${valorDepois}`);
+                        linhasBloco.push(
+                            reducao === 0
+                                ? `> ${rotulo}: Intacto`
+                                : `> ${rotulo}: ${valorAntes} - ${absMod}% = ${valorDepois}`
+                        );
                     }
                 }
 
@@ -377,7 +395,10 @@ function recalcularDegradacoesNaDefesa(alvoArena, listaDegradacoes, danoRestante
             alvoArena.res = resDepois;
 
             const resVisualAntes = resDepois + degFinal;
-            blocos.push(`${linhaTitulo}\n> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`);
+            const linhaRes = degFinal === 0
+                ? `> Res: Intacto`
+                : `> Res: ${resVisualAntes} - ${degFinal} (${percExibir}%) = ${resDepois}`;
+            blocos.push(`${linhaTitulo}\n${linhaRes}`);
         } else {
             const resAntes = Number(alvoArena.res) || 0;
             const resDepois = Math.max(0, resAntes - novoValorDeg);
@@ -392,7 +413,10 @@ function recalcularDegradacoesNaDefesa(alvoArena, listaDegradacoes, danoRestante
                 }
             }
 
-            blocos.push(`${linhaTitulo}\n> Res: ${resAntes} - ${novoValorDeg} (${degradacaoPerc}%) = ${resDepois}`);
+            const linhaRes = novoValorDeg === 0
+                ? `> Res: Intacto`
+                : `> Res: ${resAntes} - ${novoValorDeg} (${degradacaoPerc}%) = ${resDepois}`;
+            blocos.push(`${linhaTitulo}\n${linhaRes}`);
         }
     }
 

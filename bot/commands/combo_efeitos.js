@@ -93,6 +93,15 @@ function buscarEfeitoNoBanco(bancoEfeitos, nomeOuChave) {
     return null;
 }
 
+function obterDadosMaestriaEfeito(dadosEfeito, levelSkill = 1) {
+    const maestriaNode = dadosEfeito?.maestria;
+    if (!maestriaNode || typeof maestriaNode !== 'object') return null;
+
+    const nivel = Math.min(3, Math.max(1, Math.floor(Number(levelSkill) || 1)));
+    const entrada = maestriaNode[nivel] ?? maestriaNode[String(nivel)];
+    return (entrada && typeof entrada === 'object') ? entrada : null;
+}
+
 function garantirListaEfeitosAtivos(jogadorArena) {
     if (!jogadorArena) return [];
     if (!Array.isArray(jogadorArena.efeitosAtivos)) {
@@ -103,7 +112,7 @@ function garantirListaEfeitosAtivos(jogadorArena) {
     return jogadorArena.efeitosAtivos;
 }
 
-function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null) {
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null, levelSkill = 1) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
@@ -120,16 +129,22 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         vistos.add(norm);
 
         const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
+        const dadosMaestria = obterDadosMaestriaEfeito(dadosEfeito, levelSkill);
         const emoji = String(dadosEfeito?.emoji || '').trim();
         const nome = String(dadosEfeito?.nome || item).trim();
         const nomeNorm = normalizar(nome);
 
-        const duracaoRaw = dadosEfeito?.duration;
+        const duracaoRaw = (dadosMaestria && dadosMaestria.duration !== undefined && dadosMaestria.duration !== null && dadosMaestria.duration !== '')
+            ? dadosMaestria.duration
+            : dadosEfeito?.duration;
         const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
             ? 0
             : Math.floor(Number(duracaoRaw) || 0);
 
-        const degradacaoPercRaw = parseValorAtributo(dadosEfeito?.degradation);
+        const degradacaoRaw = (dadosMaestria && dadosMaestria.degradation !== undefined && dadosMaestria.degradation !== null && dadosMaestria.degradation !== '')
+            ? dadosMaestria.degradation
+            : dadosEfeito?.degradation;
+        const degradacaoPercRaw = parseValorAtributo(degradacaoRaw);
         const degradacaoPerc = (Number.isFinite(degradacaoPercRaw) && degradacaoPercRaw > 0) ? degradacaoPercRaw : 0;
         const temDegradacao = degradacaoPerc > 0 && Number(ataqueBaseDegradacao) > 0;
         const valorDegradacao = temDegradacao
@@ -140,7 +155,7 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         const linhaTitulo = emoji ? `> ${emoji} ${nome}${sufixoDuracao}` : `> ${nome}${sufixoDuracao}`;
         const linhasBloco = [linhaTitulo];
 
-        let mods = extrairModsAtributos(dadosEfeito?.atributos);
+        let mods = extrairModsAtributos(dadosMaestria?.atributos ?? dadosEfeito?.atributos);
         if (!Object.keys(mods).length && !skillAtributosUsados && Object.keys(modsSkill).length) {
             mods = modsSkill;
             skillAtributosUsados = true;
@@ -431,6 +446,7 @@ module.exports = {
     extrairModsAtributos,
     obterEfeitosSkill,
     buscarEfeitoNoBanco,
+    obterDadosMaestriaEfeito,
     garantirListaEfeitosAtivos,
     aplicarEFormatarEfeitosSkill,
     reverterDegradacoesAtaque,

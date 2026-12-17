@@ -567,8 +567,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         }
 
         const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
-        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual, categoriaSkill === 'suplementar');
-        if (blocoEfeitosSup) {
+        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual, categoriaSkill === 'suplementar', 0, null, levelSkillJogador);
             legendaSup += `\n\n${blocoEfeitosSup}`;
         }
 

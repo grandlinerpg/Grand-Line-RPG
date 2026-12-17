@@ -568,6 +568,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
         const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual, categoriaSkill === 'suplementar', 0, null, levelSkillJogador);
+        if (blocoEfeitosSup) {
             legendaSup += `\n\n${blocoEfeitosSup}`;
         }
 
@@ -743,7 +744,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                          `${linhaHpAtk}`;
 
         const degradacoesAplicadas = [];
-        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal, degradacoesAplicadas);
+        const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal, degradacoesAplicadas, levelSkillJogador);
         if (degradacoesAplicadas.length) {
             arenaAtiva.ataquePendenteDegradacoes = degradacoesAplicadas;
         }

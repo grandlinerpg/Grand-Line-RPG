@@ -1,7 +1,14 @@
 const axios = require('axios');
 const { FIREBASE_URL, obterJidEfetivo } = require('../index');
 const { obterArenaAtiva, buscarUidPlayer, limparId, salvarArenaAtiva, handleCombatesCommands, calcularEssencias } = require('./combates');
-const { obterEfeitosSkill, aplicarEFormatarEfeitosSkill, reverterDegradacoesAtaque, recalcularDegradacoesNaDefesa } = require('./combo_efeitos');
+const {
+    obterEfeitosSkill,
+    obterDuracaoSkillMaestria,
+    obterMaiorDuracaoEfeitosSkill,
+    aplicarEFormatarEfeitosSkill,
+    reverterDegradacoesAtaque,
+    recalcularDegradacoesNaDefesa
+} = require('./combo_efeitos');
 
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 
@@ -544,30 +551,50 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumoSup);
 
         const descricaoSup = String(skill.description || skill.descricao || '').trim();
-        const duracaoRaw = skill.duration;
-        const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
-            ? 0
-            : Math.floor(Number(duracaoRaw) || 0);
+        const duracaoSkill = obterDuracaoSkillMaestria(skill, levelSkillJogador);
+        const duracaoEfeito = obterMaiorDuracaoEfeitosSkill(skill, bancoEfeitos, levelSkillJogador, duracaoSkill);
+        const duracaoAtivaSup = duracaoSkill >= 1 ? duracaoSkill : duracaoEfeito;
 
         let legendaSup = `*${skillNomeFormatado}*`;
         if (descricaoSup) {
             legendaSup += `\n\n${descricaoSup}`;
         }
 
-        if (duracao >= 1) {
-            legendaSup += `\n\n> Turno 1/${duracao}`;
+        if (duracaoSkill >= 1) {
+            legendaSup += `\n\n> Turno 1/${duracaoSkill}`;
+        }
+
+        if (duracaoAtivaSup >= 1) {
             const listaSup = garantirListaSuportes(jogadorArena);
-            listaSup.push({
+            const idxExistente = listaSup.findIndex(
+                s => s && (s.id === skillId || normalizar(s.nome) === normalizar(skill.nome))
+            );
+            const registroSup = {
                 id: skillId,
                 nome: String(skill.nome).trim(),
                 img: skill.img || '',
-                duracao,
+                duracao: duracaoAtivaSup,
                 turnoAtivado: turnoAtual
-            });
+            };
+            if (idxExistente !== -1) {
+                listaSup[idxExistente] = registroSup;
+            } else {
+                listaSup.push(registroSup);
+            }
         }
 
         const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
-        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoEfeitosSup, turnoAtual, categoriaSkill === 'suplementar', 0, null, levelSkillJogador);
+        const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(
+            skill,
+            bancoEfeitos,
+            alvoEfeitosSup,
+            turnoAtual,
+            categoriaSkill === 'suplementar',
+            0,
+            null,
+            levelSkillJogador,
+            duracaoSkill
+        );
         if (blocoEfeitosSup) {
             legendaSup += `\n\n${blocoEfeitosSup}`;
         }

@@ -560,10 +560,6 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             legendaSup += `\n\n${descricaoSup}`;
         }
 
-        if (duracaoSkill >= 1) {
-            legendaSup += `\n\n> Turno 1/${duracaoSkill}`;
-        }
-
         if (duracaoAtivaSup >= 1) {
             const listaSup = garantirListaSuportes(jogadorArena);
             const idxExistente = listaSup.findIndex(
@@ -595,8 +591,11 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             levelSkillJogador,
             duracaoSkill
         );
+
         if (blocoEfeitosSup) {
             legendaSup += `\n\n${blocoEfeitosSup}`;
+        } else if (duracaoSkill >= 1) {
+            legendaSup += `\n\n> Turno 1/${duracaoSkill}`;
         }
 
         return { ok: true, skill, legenda: legendaSup, checarDerrota: true };

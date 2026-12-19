@@ -102,6 +102,44 @@ function obterDadosMaestriaEfeito(dadosEfeito, levelSkill = 1) {
     return (entrada && typeof entrada === 'object') ? entrada : null;
 }
 
+function obterDuracaoSkillMaestria(skill, levelSkill = 1) {
+    const maestriaNode = skill?.maestria;
+    if (maestriaNode && typeof maestriaNode === 'object') {
+        const nivel = Math.min(3, Math.max(1, Math.floor(Number(levelSkill) || 1)));
+        const entrada = maestriaNode[nivel] ?? maestriaNode[String(nivel)];
+        if (entrada && typeof entrada === 'object' && entrada.duration !== undefined && entrada.duration !== null && entrada.duration !== '') {
+            return Math.floor(Number(entrada.duration) || 0);
+        }
+    }
+
+    const duracaoRaw = skill?.duration;
+    if (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '') return 0;
+    return Math.floor(Number(duracaoRaw) || 0);
+}
+
+function obterMaiorDuracaoEfeitosSkill(skill, bancoEfeitos, levelSkill = 1, duracaoOverride = 0) {
+    const listaEfeitos = obterEfeitosSkill(skill);
+    if (!listaEfeitos.length) return 0;
+
+    const overrideNum = Math.floor(Number(duracaoOverride) || 0);
+    if (overrideNum > 0) return overrideNum;
+
+    let maior = 0;
+    for (const item of listaEfeitos) {
+        const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
+        const dadosMaestria = obterDadosMaestriaEfeito(dadosEfeito, levelSkill);
+        const duracaoRaw = (dadosMaestria && dadosMaestria.duration !== undefined && dadosMaestria.duration !== null && dadosMaestria.duration !== '')
+            ? dadosMaestria.duration
+            : dadosEfeito?.duration;
+        const dur = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
+            ? 0
+            : Math.floor(Number(duracaoRaw) || 0);
+        if (dur > maior) maior = dur;
+    }
+
+    return maior;
+}
+
 function garantirListaEfeitosAtivos(jogadorArena) {
     if (!jogadorArena) return [];
     if (!Array.isArray(jogadorArena.efeitosAtivos)) {
@@ -112,7 +150,7 @@ function garantirListaEfeitosAtivos(jogadorArena) {
     return jogadorArena.efeitosAtivos;
 }
 
-function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null, levelSkill = 1) {
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null, levelSkill = 1, duracaoOverride = 0) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
@@ -122,6 +160,7 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
     let algumComAtributos = false;
 
     const modsSkill = extrairModsAtributos(skill?.atributos);
+    const duracaoOverrideNum = Math.floor(Number(duracaoOverride) || 0);
 
     for (const item of listaEfeitos) {
         const norm = normalizar(item);
@@ -134,9 +173,11 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         const nome = String(dadosEfeito?.nome || item).trim();
         const nomeNorm = normalizar(nome);
 
-        const duracaoRaw = (dadosMaestria && dadosMaestria.duration !== undefined && dadosMaestria.duration !== null && dadosMaestria.duration !== '')
-            ? dadosMaestria.duration
-            : dadosEfeito?.duration;
+        const duracaoRaw = duracaoOverrideNum > 0
+            ? duracaoOverrideNum
+            : ((dadosMaestria && dadosMaestria.duration !== undefined && dadosMaestria.duration !== null && dadosMaestria.duration !== '')
+                ? dadosMaestria.duration
+                : dadosEfeito?.duration);
         const duracao = (duracaoRaw === undefined || duracaoRaw === null || duracaoRaw === '')
             ? 0
             : Math.floor(Number(duracaoRaw) || 0);
@@ -447,6 +488,8 @@ module.exports = {
     obterEfeitosSkill,
     buscarEfeitoNoBanco,
     obterDadosMaestriaEfeito,
+    obterDuracaoSkillMaestria,
+    obterMaiorDuracaoEfeitosSkill,
     garantirListaEfeitosAtivos,
     aplicarEFormatarEfeitosSkill,
     reverterDegradacoesAtaque,

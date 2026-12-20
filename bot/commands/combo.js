@@ -261,6 +261,16 @@ function registrarGastoStmNoTurno(jogadorArena, nomeSkill, gastoStm) {
     });
 }
 
+function garantirListaCardsCombo(jogadorArena) {
+    if (!jogadorArena) return [];
+    if (!Array.isArray(jogadorArena.cardsComboPendentes)) {
+        jogadorArena.cardsComboPendentes = jogadorArena.cardsComboPendentes && typeof jogadorArena.cardsComboPendentes === 'object'
+            ? Object.values(jogadorArena.cardsComboPendentes)
+            : [];
+    }
+    return jogadorArena.cardsComboPendentes;
+}
+
 function garantirListaEquipamentos(jogadorArena) {
     if (!jogadorArena) return [];
     if (!Array.isArray(jogadorArena.equipamentosAtivos)) {
@@ -389,12 +399,14 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     const { prefixo, nomeHabilidade } = acao;
 
     if (!nomeHabilidade) {
-        return { ok: false, erro: `⚠️ Uso correto: \`${prefixo} <Nome da Habilidade>\`` };
+        const erro = `⚠️ Uso correto: \`${prefixo} <Nome da Habilidade>\``;
+        return { ok: false, erro, erros: [erro] };
     }
 
     const habResult = buscarHabilidadePorNome(bancoHabilidades, nomeHabilidade);
     if (!habResult) {
-        return { ok: false, erro: `❌ Habilidade "*${nomeHabilidade}*" não encontrada!` };
+        const erro = `❌ Habilidade "*${nomeHabilidade}*" não encontrada!`;
+        return { ok: false, erro, erros: [erro] };
     }
 
     const skill = habResult.skill;
@@ -411,8 +423,10 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     if (!oponenteArena.uid) oponenteArena.uid = buscarUidPlayer(playersData, oponenteArena.numero || oponenteArena.lid);
 
     const jogadorInfo = playersData[jogadorArena.uid] || buscarJogadorPorSender(playersData, senderId);
+    const errosAcao = [];
+
     if (!jogadorPossuiSkill(jogadorInfo, skillId, skill.nome)) {
-        return { ok: false, erro: `❌ Você não possui a habilidade "*${skill.nome}*"!` };
+        errosAcao.push(`❌ Você não possui a habilidade "*${skill.nome}*"!`);
     }
 
     const levelSkillJogador = obterLevelSkillJogador(jogadorInfo, skillId, skill.nome);
@@ -445,7 +459,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     // ─────────────────────────────────────────────
     if (ehEquip) {
         if (categoriaSkill !== 'equipamento') {
-            return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é da categoria *Equipamento*!` };
+            errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é da categoria *Equipamento*!`);
         }
 
         const listaEquip = garantirListaEquipamentos(jogadorArena);
@@ -461,7 +475,11 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         if (idxEquipado !== -1) {
             const equipAtual = listaEquip[idxEquipado];
             if (Number(equipAtual.turnoEquipado) === turnoAtual) {
-                return { ok: false, erro: `⚠️ Você não pode desequipar *${skill.nome}* no mesmo turno em que o equipou!` };
+                errosAcao.push(`⚠️ Você não pode desequipar *${skill.nome}* no mesmo turno em que o equipou!`);
+            }
+
+            if (errosAcao.length > 0) {
+                return { ok: false, erro: errosAcao.join('\n'), erros: errosAcao };
             }
 
             listaEquip.splice(idxEquipado, 1);
@@ -469,6 +487,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
             return {
                 ok: true,
+                tipo: acao.tipo,
                 skill,
                 legenda: `*${skillNomeFormatado}*\n\nDesequipado.`,
                 checarDerrota: false
@@ -476,7 +495,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         }
 
         if (Number(jogadorArena.equipamentosDesequipadosTurno[chaveEquip]) === turnoAtual) {
-            return { ok: false, erro: `⚠️ Você não pode equipar *${skill.nome}* novamente no mesmo turno em que o desequipou!` };
+            errosAcao.push(`⚠️ Você não pode equipar *${skill.nome}* novamente no mesmo turno em que o desequipou!`);
         }
 
         const modoEquip = normalizar(skill.modo);
@@ -486,8 +505,12 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         const stmEquip = obterAtributoEquipamento(skill, 'stm');
         const descricao = String(skill.description || skill.descricao || '').trim();
 
-        if (!['ofensivo', 'defensivo', 'suporte'].includes(modoEquip)) {
-            return { ok: false, erro: `❌ O equipamento "*${skill.nome}*" possui um modo inválido ou não configurado.` };
+        if (categoriaSkill === 'equipamento' && !['ofensivo', 'defensivo', 'suporte'].includes(modoEquip)) {
+            errosAcao.push(`❌ O equipamento "*${skill.nome}*" possui um modo inválido ou não configurado.`);
+        }
+
+        if (errosAcao.length > 0) {
+            return { ok: false, erro: errosAcao.join('\n'), erros: errosAcao };
         }
 
         delete jogadorArena.equipamentosDesequipadosTurno[chaveEquip];
@@ -508,14 +531,14 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         });
 
         if (modoEquip === 'defensivo') {
-            return { ok: true, skill, legenda: null, checarDerrota: true };
+            return { ok: true, tipo: acao.tipo, skill, legenda: null, checarDerrota: true };
         }
 
         const legendaEquip = modoEquip === 'ofensivo'
             ? `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${atkBase + forAtual}`
             : `*${skillNomeFormatado}*\n\n${descricao}`;
 
-        return { ok: true, skill, legenda: legendaEquip, checarDerrota: true };
+        return { ok: true, tipo: acao.tipo, skill, legenda: legendaEquip, checarDerrota: true };
     }
 
     // ─────────────────────────────────────────────
@@ -523,7 +546,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     // ─────────────────────────────────────────────
     if (ehSup) {
         if (categoriaSkill !== 'suporte' && categoriaSkill !== 'suplementar') {
-            return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é da categoria *Suporte* ou *Suplementar*!` };
+            errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é da categoria *Suporte* ou *Suplementar*!`);
         }
 
         const essenciaNecessariaSup = obterCustoEssencia(skillRank);
@@ -532,16 +555,17 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         }
 
         if (jogadorArena.essencias < essenciaNecessariaSup) {
-            return {
-                ok: false,
-                erro: `⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessariaSup}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`
-            };
+            errosAcao.push(`⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessariaSup}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`);
         }
 
         const nomeChaveCdSup = String(skill.nome).trim();
         const cdAtualSup = Number(jogadorArena.cooldowns[nomeChaveCdSup] || 0);
         if (cdAtualSup > 0) {
-            return { ok: false, erro: `⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSup} turno(s)!` };
+            errosAcao.push(`⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSup} turno(s)!`);
+        }
+
+        if (errosAcao.length > 0) {
+            return { ok: false, erro: errosAcao.join('\n'), erros: errosAcao };
         }
 
         const stmConsumoSup = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
@@ -598,19 +622,19 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             legendaSup += `\n\n> Turno 1/${duracaoSkill}`;
         }
 
-        return { ok: true, skill, legenda: legendaSup, checarDerrota: true };
+        return { ok: true, tipo: acao.tipo, skill, legenda: legendaSup, checarDerrota: true };
     }
 
     if (ehAtk && categoriaSkill !== 'ofensivo') {
-        return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é do tipo *Ofensivo*!` };
+        errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é do tipo *Ofensivo*!`);
     }
 
     if (ehDef && categoriaSkill !== 'defensivo') {
-        return { ok: false, erro: `❌ A habilidade "*${skill.nome}*" não é do tipo *Defensivo*!` };
+        errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é do tipo *Defensivo*!`);
     }
 
     if (ehClash && categoriaSkill !== 'ofensivo') {
-        return { ok: false, erro: `❌ O *!clash* exige obrigatoriamente uma habilidade do tipo *Ofensivo* ("*${skill.nome}*" não é ofensiva)!` };
+        errosAcao.push(`❌ O *!clash* exige obrigatoriamente uma habilidade do tipo *Ofensivo* ("*${skill.nome}*" não é ofensiva)!`);
     }
 
     const essenciaNecessaria = obterCustoEssencia(skillRank);
@@ -619,10 +643,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     }
 
     if (jogadorArena.essencias < essenciaNecessaria) {
-        return {
-            ok: false,
-            erro: `⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessaria}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`
-        };
+        errosAcao.push(`⚡ Essências insuficientes! A habilidade *${skill.nome}* custa *${essenciaNecessaria}* essência(s), mas você possui apenas *${jogadorArena.essencias}* neste turno.`);
     }
 
     // ─────────────────────────────────────────────
@@ -636,37 +657,37 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     const chaveTurnoJogador = numVez === 1 ? 'p1' : 'p2';
 
     if (ehAtk && arenaAtiva.acoesTurno[chaveTurnoJogador].atk) {
-        return { ok: false, erro: `⚠️ Você já utilizou um *Ataque* neste turno!` };
+        errosAcao.push(`⚠️ Você já utilizou um *Ataque* neste turno!`);
     }
 
     if (ehDef && arenaAtiva.acoesTurno[chaveTurnoJogador].def) {
-        return { ok: false, erro: `⚠️ Você já utilizou uma *Defesa* neste turno!` };
+        errosAcao.push(`⚠️ Você já utilizou uma *Defesa* neste turno!`);
     }
 
     if (ehClash && arenaAtiva.acoesTurno[chaveTurnoJogador].def) {
-        return { ok: false, erro: `⚠️ Não é permitido usar Defesa e Clash no mesmo turno!` };
+        errosAcao.push(`⚠️ Não é permitido usar Defesa e Clash no mesmo turno!`);
     }
 
     if (ehDef && arenaAtiva.acoesTurno[chaveTurnoJogador].clash) {
-        return { ok: false, erro: `⚠️ Não é permitido usar Defesa e Clash no mesmo turno!` };
+        errosAcao.push(`⚠️ Não é permitido usar Defesa e Clash no mesmo turno!`);
     }
 
     if (ehClash && arenaAtiva.acoesTurno[chaveTurnoJogador].clash) {
-        return { ok: false, erro: `⚠️ Você já utilizou um *Clash* neste turno!` };
+        errosAcao.push(`⚠️ Você já utilizou um *Clash* neste turno!`);
     }
 
     const temAtaqueRecebido = (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid);
 
     if ((ehDef || ehClash) && !temAtaqueRecebido) {
         const acaoNome = ehDef ? 'Defesa' : 'Clash';
-        return { ok: false, erro: `⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.` };
+        errosAcao.push(`⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.`);
     }
 
     // Validação de Equipamento Empunhado (para skills Ofensivas/Clash e Defensivas)
     const atributoEquip = ehDef ? 'def' : 'atk';
     const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
     if (!equipRes.valido) {
-        return { ok: false, erro: formatarErroEquipamento(skill.nome, equipRes.requisitos) };
+        errosAcao.push(formatarErroEquipamento(skill.nome, equipRes.requisitos));
     }
 
     const propsEfetivasSkill = obterPropriedadesEfetivasSkill(skill, equipRes, bancoHabilidades);
@@ -676,10 +697,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         const temPropriedadeIgual = propsEfetivasSkill.some(p => propsAtaque.includes(p));
 
         if (propsAtaque.length > 0 && !temPropriedadeIgual) {
-            return {
-                ok: false,
-                erro: `⚠️ A habilidade *${skill.nome}* não possui nenhuma propriedade em comum com o ataque recebido para realizar o *!clash*!`
-            };
+            errosAcao.push(`⚠️ A habilidade *${skill.nome}* não possui nenhuma propriedade em comum com o ataque recebido para realizar o *!clash*!`);
         }
     }
 
@@ -688,12 +706,16 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     const cdAtualSkill = Number(jogadorArena.cooldowns[nomeChaveCd] || 0);
 
     if (cdAtualSkill > 0) {
-        return { ok: false, erro: `⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSkill} turno(s)!` };
+        errosAcao.push(`⏳ A habilidade *${skill.nome}* está em cooldown por mais ${cdAtualSkill} turno(s)!`);
     }
 
     const cdAtualClash = Number(jogadorArena.cooldowns['Counter-Clash'] || 0);
     if (ehClash && cdAtualClash > 0) {
-        return { ok: false, erro: `⏳ A ação de *Clash* está em cooldown por mais ${cdAtualClash} turno(s)!` };
+        errosAcao.push(`⏳ A ação de *Clash* está em cooldown por mais ${cdAtualClash} turno(s)!`);
+    }
+
+    if (errosAcao.length > 0) {
+        return { ok: false, erro: errosAcao.join('\n'), erros: errosAcao };
     }
 
     jogadorArena.essencias -= essenciaNecessaria;
@@ -778,7 +800,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             legendaAtk += `\n\n${blocoEfeitosAtk}`;
         }
 
-        return { ok: true, skill, legenda: legendaAtk, checarDerrota: false };
+        return { ok: true, tipo: acao.tipo, skill, legenda: legendaAtk, checarDerrota: false };
     }
 
     // ─────────────────────────────────────────────
@@ -878,7 +900,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             }
         }
 
-        return { ok: true, skill, legenda: legendaDef, checarDerrota: true };
+        return { ok: true, tipo: acao.tipo, skill, legenda: legendaDef, checarDerrota: true };
     }
 
     // ─────────────────────────────────────────────
@@ -962,10 +984,10 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                              `${linhaResClash}\n` +
                              `${linhaHpClash}`;
 
-        return { ok: true, skill, legenda: legendaClash, checarDerrota: true };
+        return { ok: true, tipo: acao.tipo, skill, legenda: legendaClash, checarDerrota: true };
     }
 
-    return { ok: false, erro: '❌ Comando inválido.' };
+    return { ok: false, erro: '❌ Comando inválido.', erros: ['❌ Comando inválido.'] };
 }
 
 // ─────────────────────────────────────────────
@@ -984,32 +1006,26 @@ async function handleComboCommands(sock, m, text, from) {
 
     const ehMultiLinha = linhas.length > 1;
     const acoes = [];
+    const errosAcumulados = [];
     let temProx = false;
 
     for (let i = 0; i < linhas.length; i++) {
         const parsed = parsearLinhaCombo(linhas[i]);
         if (!parsed) {
-            await sock.sendMessage(from, {
-                text: `❌ *Combo anulado!*\n\nComando inválido na linha ${i + 1}: "${linhas[i]}"`
-            }, { quoted: m });
-            return true;
+            errosAcumulados.push(`❌ Comando inválido na linha ${i + 1}: "${linhas[i]}"`);
+            continue;
         }
         if (parsed.tipo === 'prox') {
             if (i !== linhas.length - 1) {
-                await sock.sendMessage(from, {
-                    text: `❌ *Combo anulado!*\n\nO comando *!prox* só pode ser usado na última linha do combo.`
-                }, { quoted: m });
-                return true;
+                errosAcumulados.push(`❌ O comando *!prox* só pode ser usado na última linha do combo.`);
+            } else {
+                temProx = true;
             }
-            temProx = true;
             continue;
         }
         if (!parsed.nomeHabilidade) {
-            const msgErro = `⚠️ Uso correto: \`${parsed.prefixo} <Nome da Habilidade>\``;
-            await sock.sendMessage(from, {
-                text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${msgErro}` : msgErro
-            }, { quoted: m });
-            return true;
+            errosAcumulados.push(`⚠️ Uso correto: \`${parsed.prefixo} <Nome da Habilidade>\``);
+            continue;
         }
         acoes.push(parsed);
     }
@@ -1043,41 +1059,52 @@ async function handleComboCommands(sock, m, text, from) {
         for (const acao of acoes) {
             const res = executarAcaoNaArena(arenaClone, bancoHabilidades, playersData, senderId, acao, bancoEfeitos);
             if (!res.ok) {
-                await sock.sendMessage(from, {
-                    text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${res.erro}` : res.erro
-                }, { quoted: m });
-                return true;
+                if (Array.isArray(res.erros) && res.erros.length) {
+                    errosAcumulados.push(...res.erros);
+                } else if (res.erro) {
+                    errosAcumulados.push(res.erro);
+                }
+                continue;
             }
             resultados.push(res);
             if (res.checarDerrota) deveChecarDerrota = true;
         }
 
-        const imagens = await Promise.all(
-            resultados.map(item => item.legenda ? baixarImagemHabilidade(item.skill) : Promise.resolve(null))
-        );
+        if (errosAcumulados.length > 0) {
+            const textoErros = errosAcumulados.join('\n');
+            await sock.sendMessage(from, {
+                text: ehMultiLinha ? `❌ *Combo anulado!*\n\n${textoErros}` : textoErros
+            }, { quoted: m });
+            return true;
+        }
+
+        const numVez = arenaClone.jogadorVez || 1;
+        const jogadorArena = numVez === 1 ? arenaClone.p1 : arenaClone.p2;
+        const listaCardsPendentes = garantirListaCardsCombo(jogadorArena);
+
+        for (const item of resultados) {
+            if (!item.legenda) continue;
+            listaCardsPendentes.push({
+                tipo: item.tipo || '',
+                nome: String(item.skill?.nome || '').trim(),
+                img: String(item.skill?.img || '').trim(),
+                legenda: item.legenda
+            });
+        }
 
         await salvarArenaAtiva(from, arenaClone);
 
-        for (let i = 0; i < resultados.length; i++) {
-            const item = resultados[i];
-            if (!item.legenda) continue;
-            const imagemBuffer = imagens[i];
-            if (imagemBuffer) {
-                await sock.sendMessage(from, { image: imagemBuffer, caption: item.legenda });
-            } else {
-                await sock.sendMessage(from, { text: item.legenda });
-            }
-        }
-
         if (deveChecarDerrota) {
-            const numVez = arenaClone.jogadorVez || 1;
-            const jogadorArena = numVez === 1 ? arenaClone.p1 : arenaClone.p2;
             const derrotado = await checarDerrotaPorStatus(sock, m, from, jogadorArena);
             if (derrotado) return true;
         }
 
         if (temProx) {
             await handleCombatesCommands(sock, m, '!prox', from);
+        } else {
+            await sock.sendMessage(from, {
+                text: '✅ Ação válida e salva! Envie *!prox* quando quiser encerrar o turno e enviar o combo.'
+            }, { quoted: m });
         }
 
         return true;

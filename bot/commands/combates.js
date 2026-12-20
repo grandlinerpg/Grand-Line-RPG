@@ -268,7 +268,7 @@ function limparTimersBatalha(bat) {
     bat.timerTurno = null;
 }
 
-function obterHorarioTermino(minutosAdicionais = 30) {
+function obterHorarioTermino(minutosAdicionais = 15) {
     const agora = new Date();
     const horarioTermino = new Date(agora.getTime() + (minutosAdicionais * 60 * 1000) - (3 * 60 * 60 * 1000));
     const horas = String(horarioTermino.getUTCHours()).padStart(2, '0');
@@ -658,7 +658,7 @@ async function comecarCombateDeFato(grupoJid, sock) {
         await socketParaEnviar.sendMessage(grupoJid, { text: textoDetalheIniciativa });
     }
 
-    const horarioFim = obterHorarioTermino(30);
+    const horarioFim = obterHorarioTermino(15);
     const jogadorVezNome = bat.jogadorVez === 1 ? (bat.p1?.nome || 'Jogador 1') : (bat.p2?.nome || 'Jogador 2');
     const jogadorVezObj = bat.jogadorVez === 1 ? bat.p1 : bat.p2;
 
@@ -690,7 +690,7 @@ function iniciarTimerTurnoMaximo(grupoJid, sock) {
 
             if (socketParaEnviar) {
                 await socketParaEnviar.sendMessage(grupoJid, {
-                    text: `⏰ *TEMPO ESGOTADO!* O jogador *${perdedor?.nome}* excedeu o limite de 30 minutos do turno.\n\n🏆 Vitória concedida a *${vencedor?.nome}*!`
+                    text: `⏰ *TEMPO ESGOTADO!* O jogador *${perdedor?.nome}* excedeu o limite de 15 minutos do turno.\n\n🏆 Vitória concedida a *${vencedor?.nome}*!`
                 });
             }
 
@@ -1053,7 +1053,7 @@ async function handleCombatesCommands(sock, m, text, from) {
 
         // 2. Envia a mensagem do novo turno com as essências individuais atualizadas
         const nomeDoVez = proximoJogadorObj?.nome || `Jogador ${bat.jogadorVez}`;
-        const horarioFim = obterHorarioTermino(30);
+        const horarioFim = obterHorarioTermino(15);
         const essenciasAtuais = proximoJogadorObj?.essencias ?? calcularEssencias(bat.turnoAtual);
 
         const msgNovoTurno = `🔄 *— TURNO ${bat.turnoAtual} —* 🔄\n\nVEZ DE *${nomeDoVez.toUpperCase()}*\n\n> Essências: ${essenciasAtuais}\n> Término: ${horarioFim} (UTC-3)`;

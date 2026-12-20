@@ -251,6 +251,7 @@
 /* =========================
    MAESTRIA
 ========================= */
+
 .maestria-modal {
   display: none;
   position: fixed;
@@ -349,18 +350,128 @@
 }
 
 .maestria-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 12px;
-  background: rgba(0, 0, 0, 0.28);
-  border-radius: 8px;
-  overflow: hidden;
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 12px;
+    background: rgba(0, 0, 0, 0.28);
+    border-radius: 8px;
+    overflow: hidden;
 }
 
 .maestria-table th {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffd166;
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffd166;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    padding: 10px 8px;
+    text-align: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.maestria-table td {
+    padding: 11px 8px;
+    font-size: 13px;
+    text-align: center;
+    color: #d8dee9;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.maestria-table tr:last-child td {
+    border-bottom: none;
+}
+
+.maestria-table tr.nivel-atual {
+    background: rgba(255, 209, 102, 0.14);
+}
+
+.maestria-table tr.nivel-atual td {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.maestria-table tr.nivel-concluido td {
+    color: #8b95a5;
+}
+
+.maestria-badge {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 700;
+    border-radius: 4px;
+    background: #ffd166;
+    color: #12141a;
+    vertical-align: middle;
+}
+
+.maestria-aviso {
+  min-height: 16px;
+  margin: 4px 0 10px;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  padding
+  text-align: center;
+  color: #ff6b6b;
+}
+
+.maestria-aviso.sucesso {
+  color: #7ee787;
+}
+
+.maestria-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  justify-content: center;
+}
+
+.maestria-actions button {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 215, 120, 0.25);
+  font-family: 'Cinzel', serif;
+  font-weight: bold;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+#maestria-upgrade-btn {
+  background: rgba(246, 211, 101, 0.18);
+  color: #f6d365;
+}
+
+#maestria-upgrade-btn:hover:not(:disabled) {
+  background: rgba(246, 211, 101, 0.3);
+  color: #fff;
+}
+
+#maestria-upgrade-btn:disabled {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #777;
+  cursor: not-allowed;
+}
+
+#maestria-close-btn {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ddd;
+}
+
+#maestria-close-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+
+@media (max-width: 700px) {
+  .maestria-window {
+    width: 92%;
+    padding: 18px 15px;
+  }
+
+  .maestria-header h2 {
+    font-size: 19px;
+  }
+}

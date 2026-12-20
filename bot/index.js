@@ -104,11 +104,13 @@ const { handleAtividadesInfoCommands } = require('./commands/atividades_info');
 const { handleResetCommand, executarResetAtividades } = require('./commands/reset');
 const { handleComboCommands } = require('./commands/combo');
 const { handleCardCommands } = require('./commands/card');
+const { handleTesouroCommands, dispararTesouroNoGrupo } = require('./commands/tesouro');
 
 // ORDEM DE ENCAMINHAMENTO DOS COMANDOS (a mesma de sempre: o primeiro que responder true encerra)
 const HANDLERS = [
     handleLevelCommands,
     handleQuizCommands,
+    handleTesouroCommands,
     handleInfoCommands,
     handleInfohabCommands,
     handleEfeitosCommands,

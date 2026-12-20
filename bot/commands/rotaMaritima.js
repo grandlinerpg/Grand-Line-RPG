@@ -11,10 +11,11 @@ const PREMIO_TOTAL = 100000;   // Baú dividido entre os sobreviventes
 const ROTAS = {
     norte: { id: 'norte', nome: 'Norte', emoji: '🧭' },
     sul:   { id: 'sul',   nome: 'Sul',   emoji: '🌊' },
-    leste: { id: 'leste', nome: 'Leste', emoji: '⛵' }
+    leste: { id: 'leste', nome: 'Leste', emoji: '⛵' },
+    oeste: { id: 'oeste', nome: 'Oeste', emoji: '🗺️' }
 };
 
-const LISTA_ROTAS = ['norte', 'sul', 'leste'];
+const LISTA_ROTAS = ['norte', 'sul', 'leste', 'oeste'];
 
 const EVENTOS_PERIGO = [
     'foi bombardeada por um Buster Call da Marinha! 💥',
@@ -24,12 +25,13 @@ const EVENTOS_PERIGO = [
     'entrou em um redemoinho mortal! 🌀'
 ];
 
-// Normaliza o comando do jogador (aceita nome ou número 1, 2, 3)
+// Normaliza o comando do jogador (aceita nome ou número 1, 2, 3, 4)
 function parseRota(arg) {
     const limpo = arg.trim().toLowerCase();
     if (limpo === 'norte' || limpo === '1') return 'norte';
     if (limpo === 'sul'   || limpo === '2') return 'sul';
     if (limpo === 'leste' || limpo === '3') return 'leste';
+    if (limpo === 'oeste' || limpo === '4') return 'oeste';
     return null;
 }
 
@@ -38,7 +40,7 @@ async function iniciarRodada(chatJid, sock) {
     const jogo = jogosRota[chatJid];
     if (!jogo || !jogo.ativo) return;
 
-    jogo.escolhasRodada = {}; // { senderId: 'norte' | 'sul' | 'leste' }
+    jogo.escolhasRodada = {}; // { senderId: 'norte' | 'sul' | 'leste' | 'oeste' }
 
     const avisoEntrada = jogo.rodadaAtual === 1
         ? `📢 *Inscrições abertas!* Escolha sua rota agora para entrar na viagem.`
@@ -49,7 +51,8 @@ async function iniciarRodada(chatJid, sock) {
         `${avisoEntrada}\n\n` +
         `1️⃣ *Norte* ➔ \`!ir norte\` (ou \`!ir 1\`)\n` +
         `2️⃣ *Sul* ➔ \`!ir sul\` (ou \`!ir 2\`)\n` +
-        `3️⃣ *Leste* ➔ \`!ir leste\` (ou \`!ir 3\`)\n\n` +
+        `3️⃣ *Leste* ➔ \`!ir leste\` (ou \`!ir 3\`)\n` +
+        `4️⃣ *Oeste* ➔ \`!ir oeste\` (ou \`!ir 4\`)\n\n` +
         `⏳ *Tempo da rodada:* 1 minuto!`;
 
     await sock.sendMessage(chatJid, { text: msgRodada });
@@ -227,7 +230,7 @@ async function dispararRotaNoGrupo(chatJid, sock) {
     const msgInicio =
         `🌊 *ROTA MARÍTIMA INICIADA!* 🌊\n\n` +
         `💰 *Baú Final:* ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')} (dividido entre os sobreviventes)\n` +
-        `⏱️ *Regras:* ${MAX_RODADAS} rodadas de 1 minuto • Escolha entre *Norte*, *Sul* ou *Leste*\n` +
+        `⏱️ *Regras:* ${MAX_RODADAS} rodadas de 1 minuto • Escolha entre *Norte*, *Sul*, *Leste* ou *Oeste*\n` +
         `⚠️ *Atenção:* Só continua nas próximas rodadas quem participar desde a *Rodada 1*!\n\n` +
         `📢 @todos Preparem os navios, a 1ª rodada começa em instantes!`;
 
@@ -292,7 +295,7 @@ async function handleRotaCommands(sock, m, text, from) {
 
         if (!rotaEscolhida) {
             await sock.sendMessage(from, {
-                text: `❌ Rota inválida! Use *!ir norte*, *!ir sul* ou *!ir leste* (ou *!ir 1*, *2*, *3*).`
+                text: `❌ Rota inválida! Use *!ir norte*, *!ir sul*, *!ir leste* ou *!ir oeste* (ou *!ir 1*, *2*, *3*, *4*).`
             }, { quoted: m });
             return true;
         }

@@ -299,6 +299,26 @@ function normalizarGastosJogador(playerObj) {
     return normalizada;
 }
 
+function normalizarCardsComboPendentes(playerObj) {
+    if (!playerObj || typeof playerObj !== 'object') return [];
+    const raw = playerObj.cardsComboPendentes;
+    if (!raw) {
+        playerObj.cardsComboPendentes = [];
+        return [];
+    }
+    const lista = Array.isArray(raw) ? raw : Object.values(raw);
+    const normalizada = lista
+        .filter(item => item && typeof item === 'object' && item.legenda)
+        .map(item => ({
+            tipo: String(item.tipo || '').trim(),
+            nome: String(item.nome || '').trim(),
+            img: String(item.img || '').trim(),
+            legenda: String(item.legenda)
+        }));
+    playerObj.cardsComboPendentes = normalizada;
+    return normalizada;
+}
+
 function normalizarEquipamentosJogador(playerObj) {
     if (!playerObj || typeof playerObj !== 'object') return [];
     const raw = playerObj.equipamentosAtivos;
@@ -425,12 +445,14 @@ function normalizarArenaDados(arenaObj) {
     if (!arenaObj || typeof arenaObj !== 'object') return arenaObj;
     if (arenaObj.p1) {
         normalizarGastosJogador(arenaObj.p1);
+        normalizarCardsComboPendentes(arenaObj.p1);
         normalizarEquipamentosJogador(arenaObj.p1);
         normalizarSuportesJogador(arenaObj.p1);
         normalizarEfeitosJogador(arenaObj.p1);
     }
     if (arenaObj.p2) {
         normalizarGastosJogador(arenaObj.p2);
+        normalizarCardsComboPendentes(arenaObj.p2);
         normalizarEquipamentosJogador(arenaObj.p2);
         normalizarSuportesJogador(arenaObj.p2);
         normalizarEfeitosJogador(arenaObj.p2);
@@ -530,8 +552,8 @@ function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     const novaBatalha = {
         grupoJid,
         tipo,
-        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
-        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
+        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], cardsComboPendentes: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
+        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], cardsComboPendentes: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
         fase: 'apresentacao',
         jogadorVez: 1,
         turnoAtual: 1,
@@ -585,6 +607,8 @@ async function comecarCombateDeFato(grupoJid, sock) {
     bat.p2.essencias = essenciasTurno1;
     bat.p1.gastosStmTurno = [];
     bat.p2.gastosStmTurno = [];
+    bat.p1.cardsComboPendentes = [];
+    bat.p2.cardsComboPendentes = [];
     bat.p1.equipamentosAtivos = [];
     bat.p2.equipamentosAtivos = [];
     bat.p1.suportesAtivos = [];
@@ -693,6 +717,12 @@ async function obterArenaAtiva(grupoJid) {
             }
             if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'gastosStmTurno')) {
                 dadosFirebase.p2.gastosStmTurno = batalhas[grupoJid]?.p2?.gastosStmTurno || [];
+            }
+            if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'cardsComboPendentes')) {
+                dadosFirebase.p1.cardsComboPendentes = batalhas[grupoJid]?.p1?.cardsComboPendentes || [];
+            }
+            if (dadosFirebase.p2 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p2, 'cardsComboPendentes')) {
+                dadosFirebase.p2.cardsComboPendentes = batalhas[grupoJid]?.p2?.cardsComboPendentes || [];
             }
             if (dadosFirebase.p1 && !Object.prototype.hasOwnProperty.call(dadosFirebase.p1, 'equipamentosAtivos')) {
                 dadosFirebase.p1.equipamentosAtivos = batalhas[grupoJid]?.p1?.equipamentosAtivos || [];
@@ -823,6 +853,7 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         cooldowns: {},
         essencias: essenciasIniciais,
         gastosStmTurno: [],
+        cardsComboPendentes: [],
         equipamentosAtivos: [],
         suportesAtivos: [],
         efeitosAtivos: []
@@ -835,6 +866,7 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         cooldowns: {},
         essencias: essenciasIniciais,
         gastosStmTurno: [],
+        cardsComboPendentes: [],
         equipamentosAtivos: [],
         suportesAtivos: [],
         efeitosAtivos: []
@@ -957,7 +989,30 @@ async function handleCombatesCommands(sock, m, text, from) {
             }
         }
 
+        const cardsPendentes = normalizarCardsComboPendentes(jogadorQueCombouObj);
+        const cardsOrdenados = [
+            ...cardsPendentes.filter(c => c.tipo !== 'atk'),
+            ...cardsPendentes.filter(c => c.tipo === 'atk')
+        ];
+        jogadorQueCombouObj.cardsComboPendentes = [];
+
         await salvarArenaAtiva(from, bat);
+
+        // 0. Envia todos os cards do combo acumulados (com !atk sempre por último antes dos cards do !prox)
+        if (cardsOrdenados.length > 0) {
+            const imagensCombo = await Promise.all(
+                cardsOrdenados.map(card => obterBufferImagemHabilidade(card))
+            );
+            for (let i = 0; i < cardsOrdenados.length; i++) {
+                const card = cardsOrdenados[i];
+                const imagemBuffer = imagensCombo[i];
+                if (imagemBuffer) {
+                    await sock.sendMessage(from, { image: imagemBuffer, caption: card.legenda });
+                } else {
+                    await sock.sendMessage(from, { text: card.legenda });
+                }
+            }
+        }
 
         // 1. Envia as skills de suporte/suplementar ativas, depois os equipamentos ativos e por fim o Card do jogador que combou
         let houveAlteracaoSuportes = false;

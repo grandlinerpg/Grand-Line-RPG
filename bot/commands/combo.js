@@ -778,6 +778,8 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             : `O ataque não superou a Res do adversário e não causou dano ao HP.`;
 
         const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
+        const sorte = Math.floor(Math.random() * 100) + 1;
+        const textoSorte = sorte > 95 ? `${sorte} 💥` : `${sorte}`;
         const linhaResAtk = reducaoRes === 0
             ? `> Res: Intacto`
             : `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}`;
@@ -786,7 +788,8 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             : `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;
 
         let legendaAtk = `*${skillNomeFormatado}*\n\n` +
-                         `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n\n` +
+                         `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n` +
+                         `> Sorte: ${textoSorte}\n\n` +
                          `${textoResumoSimulado}\n\n` +
                          `${linhaResAtk}\n` +
                          `${linhaHpAtk}`;

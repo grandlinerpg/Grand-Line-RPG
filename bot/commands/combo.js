@@ -740,7 +740,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         const textoAcerto = `${acertoBase} ${sinalAcerto} ${Math.abs(diffAcerto)} = ${acertoTotal}%`;
 
         const sorte = Math.floor(Math.random() * 100) + 1;
-        const acertou = sorte > (100 - acertoTotal);
+        const acertou = sorte === 1 ? false : (sorte === 100 ? true : sorte > (100 - acertoTotal));
 
         arenaAtiva.acoesTurno[chaveTurnoJogador].atk = true;
         jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
@@ -756,6 +756,10 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
             return { ok: true, tipo: acao.tipo, skill, legenda: legendaErroAtk, checarDerrota: false };
         }
+
+        const ehCritico = sorte >= 96;
+        const percAtk = ehCritico ? Number((percSkill + 0.05).toFixed(2)) : percSkill;
+        const percAtkLabel = Math.round(percAtk * 100);
 
         if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === oponenteArena.uid) {
             const atkAntigo = arenaAtiva.ataquePendente;
@@ -775,13 +779,13 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         arenaAtiva.ataquePendente = ataqueTotal;
         arenaAtiva.ataquePendenteAlvo = oponenteArena.uid;
         arenaAtiva.ataquePendentePropriedades = propsEfetivasSkill;
-        arenaAtiva.ataquePendentePerc = percSkill;
+        arenaAtiva.ataquePendentePerc = percAtk;
         delete arenaAtiva.ataquePendenteDegradacoes;
 
         const resAtualOp = Number(oponenteArena.res);
         const hpAtualOp = Number(oponenteArena.hp);
 
-        const reducaoRes = Math.floor(ataqueTotal * percSkill);
+        const reducaoRes = Math.floor(ataqueTotal * percAtk);
         const resRestante = Math.max(0, resAtualOp - reducaoRes);
 
         let danoHp = 0;
@@ -799,10 +803,10 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             ? `O ataque passou a Res do adversário e atingiu o HP.`
             : `O ataque não superou a Res do adversário e não causou dano ao HP.`;
 
-        const textoSorte = sorte > 95 ? `${sorte} 💥` : `${sorte}`;
+        const textoSorte = ehCritico ? `${sorte} 💥` : `${sorte}`;
         const linhaResAtk = reducaoRes === 0
             ? `> Res: Intacto`
-            : `> Res: ${resAtualOp} - ${reducaoRes} (${percLabel}%) = ${resRestante}`;
+            : `> Res: ${resAtualOp} - ${reducaoRes} (${percAtkLabel}%) = ${resRestante}`;
         const linhaHpAtk = danoHp === 0
             ? `> HP: Intacto`
             : `> HP: ${hpAtualOp} - ${danoHp} = ${hpRestante}`;

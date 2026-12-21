@@ -11,26 +11,56 @@ const db = getDatabase(app);
 const fichaContainer = document.getElementById("ficha-container");
 let skillAtual = null;
 
-// Precisão base de cada rank de habilidade ofensiva/suplementar (%)
-const PRECISAO_BASE_RANK = { 1: 90, 2: 85, 3: 80, 4: 75, 5: 70 };
+// Tabela de valores de ATK/DEF por Rank e Nível (1 a 3) - preenchida a partir do nó base
+export const MAESTRIA_VALORES = {};
 
-// Tabela de valores de ATK/DEF por Rank e Nível (1 a 3)
-export const MAESTRIA_VALORES = {
-    1: { 1: 2,  2: 5,  3: 10 },
-    2: { 1: 4,  2: 10, 3: 20 },
-    3: { 1: 8,  2: 15, 3: 30 },
-    4: { 1: 10, 2: 20, 3: 40 },
-    5: { 1: 15, 2: 30, 3: 50 }
-};
+// Custo por evolução conforme o Rank (1 a 5) - preenchido a partir do nó base
+export const MAESTRIA_CUSTO_RANK = {};
 
-// Custo por evolução conforme o Rank (1 a 5)
-export const MAESTRIA_CUSTO_RANK = {
-    1: 2,
-    2: 4,
-    3: 6,
-    4: 8,
-    5: 10
-};
+let baseCache = null;
+let basePromise = null;
+
+export async function carregarBase(){
+    if(baseCache) return baseCache;
+
+    if(!basePromise){
+        basePromise = get(ref(db, "base"))
+            .then((snap) => {
+                if(snap.exists()){
+                    baseCache = snap.val();
+
+                    const atributosRank = baseCache?.ATRIBUTOS_RANK || {};
+                    for(const [rank, dados] of Object.entries(atributosRank)){
+                        if(!dados) continue;
+
+                        if(dados.maestria){
+                            const niveis = {};
+                            for(const [nivel, valor] of Object.entries(dados.maestria)){
+                                if(valor !== null && valor !== undefined){
+                                    niveis[nivel] = valor;
+                                }
+                            }
+                            MAESTRIA_VALORES[rank] = niveis;
+                        }
+
+                        if(dados.custoMaestria !== null && dados.custoMaestria !== undefined){
+                            MAESTRIA_CUSTO_RANK[rank] = dados.custoMaestria;
+                        }
+                    }
+                }
+                return baseCache;
+            })
+            .catch((err) => {
+                basePromise = null;
+                console.log("ERRO ao carregar nó base:", err);
+                return null;
+            });
+    }
+
+    return basePromise;
+}
+
+carregarBase();
 
 async function carregarFichaHTML(){
     if(!fichaContainer){
@@ -182,6 +212,8 @@ window.abrirFicha = async function(
 
     modal.style.display = "flex";
 
+    const base = await carregarBase();
+
     // Busca nível atual da skill caso o jogador já possua
     let nivelSkill = 1;
     if(jaPossui){
@@ -239,16 +271,8 @@ window.abrirFicha = async function(
     const rankEl = document.getElementById("ficha-rank");
     const rankValor = document.getElementById("ficha-rank-valor");
 
-    const nomesRank = {
-        1: "INICIANTE",
-        2: "APRENDIZ",
-        3: "NOVATO",
-        4: "INTERMEDIÁRIO",
-        5: "VETERANO"
-    };
-
     if(skill.rank){
-        rankValor.innerText = nomesRank[skill.rank] || skill.rank;
+        rankValor.innerText = base?.ATRIBUTOS_RANK?.[Number(skill.rank)]?.nome || skill.rank;
         rankEl.style.display = "";
     }else{
         rankEl.style.display = "none";
@@ -275,9 +299,9 @@ window.abrirFicha = async function(
     // =====================
     // VALORES PADRÃO POR RANK E MAESTRIA
     // =====================
-    const stmRank = { 1: 2, 2: 4, 3: 8, 4: 15, 5: 20 };
     const rankNum = Number(skill.rank) || 1;
-    const valorMaestriaAtual = MAESTRIA_VALORES[rankNum]?.[nivelSkill] ?? 2;
+    const atributoRankAtual = base?.ATRIBUTOS_RANK?.[rankNum];
+    const valorMaestriaAtual = atributoRankAtual?.maestria?.[nivelSkill] ?? MAESTRIA_VALORES[rankNum]?.[nivelSkill] ?? 2;
     const ehPassiva = skill.categoria === "Passiva";
     const permiteAtributosExtras = ["Passiva", "Suporte", "Suplementar"].includes(skill.categoria);
 
@@ -290,7 +314,7 @@ window.abrirFicha = async function(
             "ficha-stm",
             skill.atributos?.stm !== "" && skill.atributos?.stm !== undefined
                 ? skill.atributos.stm
-                : stmRank[rankNum]
+                : atributoRankAtual?.stm
         );
     }
 
@@ -349,14 +373,6 @@ window.abrirFicha = async function(
         atualizarAtributo(idBloco, idTexto, temValorValido ? numVal : null);
     }
 
-    const cooldownRank = {
-        1: 1,
-        2: 2,
-        3: 3,
-        4: 4,
-        5: 5
-    };
-
     let cooldownValor;
 
     if(ehPassiva){
@@ -364,7 +380,7 @@ window.abrirFicha = async function(
     }else if(skill.categoria === "Equipamento"){
         cooldownValor = skill.cooldown || "";
     }else{
-        const cooldownBase = cooldownRank[skill.rank] ?? "-";
+        const cooldownBase = base?.ATRIBUTOS_RANK?.[Number(skill.rank)]?.cooldown ?? "-";
         cooldownValor =
             skill.cooldown !== ""
                 ? (skill.cooldown ?? cooldownBase)
@@ -417,7 +433,7 @@ window.abrirFicha = async function(
         : undefined;
 
     if(precisaoValor === undefined && (skill.categoria === "Ofensivo" || skill.categoria === "Suplementar")){
-        precisaoValor = PRECISAO_BASE_RANK[Number(skill.rank)];
+        precisaoValor = base?.ATRIBUTOS_RANK?.[Number(skill.rank)]?.precisao;
     }
 
     atualizarLinha(

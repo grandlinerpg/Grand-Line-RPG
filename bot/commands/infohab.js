@@ -184,7 +184,7 @@ function montarDetalhe(item, efeitosDb) {
     const { skill } = item;
     const { atributos, consumidos } = calcularAtributos(skill);
 
-    let texto = `📖 *— ${String(skill.nome).toUpperCase()} —* 📖\n\n`;
+    let texto = `*${String(skill.nome).toUpperCase()}*\n\n`;
 
     if (temValor(skill.description) && String(skill.description).trim()) {
         const descricao = String(skill.description).trim().split('\n').map(l => `${l}`).join('\n');

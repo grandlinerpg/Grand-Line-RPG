@@ -1,4 +1,4 @@
-const CACHE_NAME = "grand-line-rpg-v1.2.7";
+const CACHE_NAME = "grand-line-rpg-v1.2.8";
 
 const STATIC_FILES = [
   "/Grand-Line-RPG/",
@@ -7,158 +7,78 @@ const STATIC_FILES = [
   "/Grand-Line-RPG/icon-512.png"
 ];
 
-
 // ==========================================
 // INSTALL
 // ==========================================
-
 self.addEventListener("install", event => {
-
   self.skipWaiting();
-
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(STATIC_FILES))
+    caches.open(CACHE_NAME).then(cache => cache.addAll(STATIC_FILES))
   );
-
 });
-
 
 // ==========================================
 // ACTIVATE
 // ==========================================
-
 self.addEventListener("activate", event => {
-
   event.waitUntil(
-
-    caches.keys().then(keys => {
-
-      return Promise.all(
-
-        keys.map(key => {
-
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-
-        })
-
-      );
-
-    })
-
+    caches.keys()
+      .then(keys => Promise.all(
+        keys.map(key => (key !== CACHE_NAME ? caches.delete(key) : null))
+      ))
+      .then(() => self.clients.claim())
   );
-
-  self.clients.claim();
-
 });
-
 
 // ==========================================
 // FETCH
 // ==========================================
-
 self.addEventListener("fetch", event => {
-
   if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
-
-  // Apenas seu próprio site
   if (url.origin !== self.location.origin) return;
 
-
-  // ==========================================
-  // HTML / CSS / JS
-  // REDE PRIMEIRO
-  // ==========================================
-
-  if (
+  const isCodeFile =
     event.request.destination === "document" ||
     event.request.destination === "style" ||
-    event.request.destination === "script"
-  ) {
+    event.request.destination === "script" ||
+    url.pathname.endsWith(".html") ||
+    url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".js");
 
+  // HTML / CSS / JS -> REDE PRIMEIRO (ignora cache HTTP)
+  if (isCodeFile) {
     event.respondWith(
-
-      fetch(event.request, {
-        cache: "no-cache"
-      })
-
-      .then(networkResponse => {
-
-        if (
-          networkResponse &&
-          networkResponse.status === 200
-        ) {
-
-          const copy = networkResponse.clone();
-
-          caches.open(CACHE_NAME)
-            .then(cache => {
-              cache.put(event.request, copy);
-            });
-
-        }
-
-        return networkResponse;
-
-      })
-
-      .catch(() => {
-
-        return caches.match(event.request);
-
-      })
-
+      fetch(event.request, { cache: "reload" })
+        .then(networkResponse => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request))
     );
-
     return;
-
   }
 
-
-  // ==========================================
-  // IMAGENS / FONTES / OUTROS
-  // CACHE PRIMEIRO
-  // ==========================================
-
+  // IMAGENS / FONTES / OUTROS -> CACHE PRIMEIRO
   event.respondWith(
+    caches.match(event.request).then(cachedResponse => {
+      if (cachedResponse) return cachedResponse;
 
-    caches.match(event.request)
-
-      .then(cachedResponse => {
-
-        if (cachedResponse) {
-          return cachedResponse;
+      return fetch(event.request).then(networkResponse => {
+        if (
+          networkResponse &&
+          networkResponse.status === 200 &&
+          networkResponse.type === "basic"
+        ) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
         }
-
-        return fetch(event.request)
-
-          .then(networkResponse => {
-
-            if (
-              networkResponse &&
-              networkResponse.status === 200 &&
-              networkResponse.type === "basic"
-            ) {
-
-              const copy = networkResponse.clone();
-
-              caches.open(CACHE_NAME)
-                .then(cache => {
-                  cache.put(event.request, copy);
-                });
-
-            }
-
-            return networkResponse;
-
-          });
-
-      })
-
+        return networkResponse;
+      });
+    })
   );
-
 });

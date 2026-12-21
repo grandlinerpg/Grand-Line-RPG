@@ -800,8 +800,8 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         oponenteArena.hp = hpRestante;
 
         const textoResumoSimulado = passouRes
-            ? `O ataque passou a Res do adversário e atingiu o HP.`
-            : `O ataque não superou a Res do adversário e não causou dano ao HP.`;
+            ? `O ataque superou a Res do adversário e atingiu o HP.`
+            : `O ataque não superou a Res do adversário e não atingiu o HP.`;
 
         const textoSorte = ehCritico ? `${sorte} 💥` : `${sorte}`;
         const linhaResAtk = reducaoRes === 0
@@ -876,7 +876,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         let resRestante = resAtual;
         let hpRestante = hpAtual;
         let danoRestante = 0;
-        let textoResumoDef = `Sua Defesa bloqueou totalmente o ataque!`;
+        let textoResumoDef = `A defesa bloqueou totalmente o ataque!`;
 
         if (ataqueRecebido > 0) {
             if (ataqueRecebido > defTotal) {
@@ -893,8 +893,8 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
                 jogadorArena.hp = hpRestante;
 
                 textoResumoDef = danoHp > 0
-                    ? `Seu ataque passou a Defesa e me tirou ${danoHp} pontos de HP!`
-                    : `Seu ataque superou a Defesa, mas atingiu apenas a Resistência!`;
+                    ? `O ataque passou a defesa e me tirou ${danoHp} pontos de HP!`
+                    : `O ataque superou a defesa, mas atingiu apenas a Resistência!`;
             } else {
                 jogadorArena.res = resAtual;
                 jogadorArena.hp = hpAtual;

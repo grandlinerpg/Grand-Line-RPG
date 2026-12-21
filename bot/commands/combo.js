@@ -530,13 +530,13 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
             turnoEquipado: turnoAtual
         });
 
-        if (modoEquip === 'defensivo') {
-            return { ok: true, tipo: acao.tipo, skill, legenda: null, checarDerrota: true };
+        let legendaEquip = `*${skillNomeFormatado}*`;
+        if (descricao) {
+            legendaEquip += `\n\n${descricao}`;
         }
-
-        const legendaEquip = modoEquip === 'ofensivo'
-            ? `*${skillNomeFormatado}*\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${atkBase + forAtual}`
-            : `*${skillNomeFormatado}*\n\n${descricao}`;
+        if (modoEquip === 'ofensivo') {
+            legendaEquip += `\n\n> Atk: ${atkBase} + ${forAtual} (For) = ${atkBase + forAtual}`;
+        }
 
         return { ok: true, tipo: acao.tipo, skill, legenda: legendaEquip, checarDerrota: true };
     }

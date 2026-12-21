@@ -4,23 +4,6 @@ const { FIREBASE_URL, obterJidEfetivo } = require('../index');
 // ─────────────────────────────────────────────
 // CONFIGURAÇÕES
 // ───────────────────────────────────────────── 
-const NOMES_RANK = {
-    1: 'Iniciante',
-    2: 'Aprendiz',
-    3: 'Novato',
-    4: 'Intermediário',
-    5: 'Veterano'
-};
-
-// Mesmos valores padrão usados na ficha do site (perfil/ficha.js)
-const ATRIBUTOS_RANK = {
-    1: { stm: 100, atk: 100, def: 100 },
-    2: { stm: 250, atk: 250, def: 250 },
-    3: { stm: 500, atk: 500, def: 500 },
-    4: { stm: 1000, atk: 1000, def: 1000 },
-    5: { stm: 2000, atk: 2000, def: 2000 }
-};
-
 // Imagens das habilidades (Cloudinary) - mesmo padrão do site (perfil/card.js): <base>/<skill.img>.jpg
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 const LIMITE_LEGENDA = 1024; // acima disso o texto vai em mensagem separada
@@ -78,11 +61,13 @@ function formatarNumero(valor) {
     return isNaN(n) ? String(valor) : n.toLocaleString('pt-BR');
 }
 
-// Precisão base de cada rank (%) - mesma regra da ficha do site (perfil/ficha.js)
-const PRECISAO_BASE_RANK = { 1: 90, 2: 85, 3: 80, 4: 75, 5: 70 };
-
 function temValor(v) {
     return v !== undefined && v !== null && v !== '';
+}
+
+async function carregarBase() {
+    const res = await axios.get(`${FIREBASE_URL}/base.json`);
+    return res.data || {};
 }
 
 async function carregarBanco() {
@@ -138,7 +123,7 @@ function ordenarPorRank(itens) {
 }
 
 /** Monta a lista numerada agrupada por rank. Os itens já devem estar ordenados. */
-function montarLista(titulo, itens) {
+function montarLista(titulo, itens, base) {
     let texto = `${titulo}\n`;
     let rankAtual = null;
 
@@ -146,7 +131,8 @@ function montarLista(titulo, itens) {
         const rank = Number(item.skill.rank) || 0;
         if (rank !== rankAtual) {
             rankAtual = rank;
-            const nomeRank = NOMES_RANK[rank] ? NOMES_RANK[rank].toUpperCase() : 'SEM RANK';
+            const nomeBase = base?.ATRIBUTOS_RANK?.[rank]?.nome;
+            const nomeRank = temValor(nomeBase) ? String(nomeBase).toUpperCase() : 'SEM RANK';
             texto += `\n*${nomeRank}*\n`;
         }
         texto += `${i + 1}. ${item.skill.nome}\n`;
@@ -156,10 +142,10 @@ function montarLista(titulo, itens) {
 }
 
 /** Atributos (ATK/DEF/POW) e atributos consumidos (STM), com as mesmas regras da ficha do site */
-function calcularAtributos(skill) {
-    const base = ATRIBUTOS_RANK[Number(skill.rank)] || {};
+function calcularAtributos(skill, base) {
+    const rankBase = base?.ATRIBUTOS_RANK?.[Number(skill.rank)] || {};
     const attrs = skill.atributos || {};
-    const valor = (campo) => (temValor(attrs[campo]) ? attrs[campo] : base[campo]);
+    const valor = (campo) => (temValor(attrs[campo]) ? attrs[campo] : rankBase[campo]);
 
     const atributos = [];
     if (skill.categoria === 'Ofensivo' && temValor(valor('atk'))) atributos.push(`ATK ${formatarNumero(valor('atk'))}`);
@@ -180,9 +166,10 @@ function listarIdsEfeitos(skill) {
     return [ef];
 }
 
-function montarDetalhe(item, efeitosDb) {
+function montarDetalhe(item, efeitosDb, base) {
     const { skill } = item;
-    const { atributos, consumidos } = calcularAtributos(skill);
+    const rankBase = base?.ATRIBUTOS_RANK?.[Number(skill.rank)] || {};
+    const { atributos, consumidos } = calcularAtributos(skill, base);
 
     let texto = `*${String(skill.nome).toUpperCase()}*\n\n`;
 
@@ -191,8 +178,8 @@ function montarDetalhe(item, efeitosDb) {
         texto += `_${descricao}_`;
     }
 
-    if (skill.rank && NOMES_RANK[Number(skill.rank)]) {
-        texto += `\n\n> ${NOMES_RANK[Number(skill.rank)].toUpperCase()}\n`;
+    if (skill.rank && temValor(rankBase.nome)) {
+        texto += `\n\n> ${String(rankBase.nome).toUpperCase()}\n`;
     }
     if (atributos.length) texto += `> ${atributos.join(' | ')} `;
     if (consumidos.length) texto += `${consumidos.join(' | ')}\n\n`;
@@ -203,7 +190,7 @@ function montarDetalhe(item, efeitosDb) {
     // Precisão: valor próprio; no padrão, ofensivas e suplementares usam a base do rank
     let precisao = temValor(skill.precisao) ? skill.precisao : undefined;
     if (precisao === undefined && (skill.categoria === 'Ofensivo' || skill.categoria === 'Suplementar')) {
-        precisao = PRECISAO_BASE_RANK[Number(skill.rank)];
+        precisao = rankBase.precisao;
     }
     if (temValor(precisao)) texto += `* *Precisão:* ${precisao}%\n`;
 
@@ -241,18 +228,20 @@ async function baixarImagemHabilidade(skill) {
     }
 }
 
-async function enviarDetalhe(sock, from, m, item) {
+async function enviarDetalhe(sock, from, m, item, base = null) {
     let efeitosDb = {};
-    if (listarIdsEfeitos(item.skill).length) {
-        try {
-            const res = await axios.get(`${FIREBASE_URL}/efeitos.json`);
-            efeitosDb = res.data || {};
-        } catch (e) {
-            console.error('[infohab] Erro ao buscar efeitos:', e.message);
-        }
-    }
+    const precisaEfeitos = listarIdsEfeitos(item.skill).length > 0;
 
-    const texto = montarDetalhe(item, efeitosDb);
+    const [baseDados] = await Promise.all([
+        base ? Promise.resolve(base) : carregarBase(),
+        precisaEfeitos
+            ? axios.get(`${FIREBASE_URL}/efeitos.json`)
+                .then(res => { efeitosDb = res.data || {}; })
+                .catch(e => { console.error('[infohab] Erro ao buscar efeitos:', e.message); })
+            : Promise.resolve()
+    ]);
+
+    const texto = montarDetalhe(item, efeitosDb, baseDados);
     const imagem = await baixarImagemHabilidade(item.skill);
 
     if (!imagem) {
@@ -302,7 +291,10 @@ const RODAPE_LISTA = `\n\n_Responda com o *número* ou o *nome* da habilidade pa
 // !infohab
 // ─────────────────────────────────────────────
 async function comandoInfohab(sock, m, from, chave, termoOriginal) {
-    const banco = await carregarBanco();
+    const [banco, base] = await Promise.all([
+        carregarBanco(),
+        carregarBase()
+    ]);
     const todas = listarTodas(banco);
 
     if (todas.length === 0) {
@@ -364,7 +356,7 @@ async function comandoInfohab(sock, m, from, chave, termoOriginal) {
 
             salvarSessao(chave, itens);
             const titulo = `📖 *— HABILIDADES: ${grupos[0].sub.toUpperCase()} —* 📖`;
-            await sock.sendMessage(from, { text: montarLista(titulo, itens) + RODAPE_LISTA }, { quoted: m });
+            await sock.sendMessage(from, { text: montarLista(titulo, itens, base) + RODAPE_LISTA }, { quoted: m });
             return;
         }
     }
@@ -380,7 +372,7 @@ async function comandoInfohab(sock, m, from, chave, termoOriginal) {
     }
 
     if (encontrados.length === 1) {
-        await enviarDetalhe(sock, from, m, encontrados[0]);
+        await enviarDetalhe(sock, from, m, encontrados[0], base);
         return;
     }
 
@@ -390,7 +382,7 @@ async function comandoInfohab(sock, m, from, chave, termoOriginal) {
     salvarSessao(chave, exibidos);
 
     let titulo = `📖 *— RESULTADOS PARA "${termoOriginal.trim().toUpperCase()}" —* 📖`;
-    let texto = montarLista(titulo, exibidos);
+    let texto = montarLista(titulo, exibidos, base);
     if (ordenados.length > exibidos.length) {
         texto += `\n\n_...e mais ${ordenados.length - exibidos.length}. Refine a busca para ver o restante._`;
     }
@@ -401,9 +393,10 @@ async function comandoInfohab(sock, m, from, chave, termoOriginal) {
 // !arsenal
 // ─────────────────────────────────────────────
 async function comandoArsenal(sock, m, from, chave, senderId, termoOriginal) {
-    const [playersRes, banco] = await Promise.all([
+    const [playersRes, banco, base] = await Promise.all([
         axios.get(`${FIREBASE_URL}/players.json`),
-        carregarBanco()
+        carregarBanco(),
+        carregarBase()
     ]);
 
     const jogador = buscarJogador(playersRes.data, senderId);
@@ -439,19 +432,19 @@ async function comandoArsenal(sock, m, from, chave, senderId, termoOriginal) {
             return;
         }
         if (escolhidos.length === 1) {
-            await enviarDetalhe(sock, from, m, escolhidos[0]);
+            await enviarDetalhe(sock, from, m, escolhidos[0], base);
             return;
         }
 
         salvarSessao(chave, escolhidos);
         const titulo = `⚔️ *— ARSENAL: RESULTADOS PARA "${termoOriginal.trim().toUpperCase()}" —* ⚔️`;
-        await sock.sendMessage(from, { text: montarLista(titulo, escolhidos) + RODAPE_LISTA }, { quoted: m });
+        await sock.sendMessage(from, { text: montarLista(titulo, escolhidos, base) + RODAPE_LISTA }, { quoted: m });
         return;
     }
 
     salvarSessao(chave, ordenados);
     const titulo = `⚔️ *— ARSENAL —* ⚔️\n\n👤 *${nomePersonagem}*`;
-    await sock.sendMessage(from, { text: montarLista(titulo, ordenados) + RODAPE_LISTA }, { quoted: m });
+    await sock.sendMessage(from, { text: montarLista(titulo, ordenados, base) + RODAPE_LISTA }, { quoted: m });
 }
 
 // ─────────────────────────────────────────────

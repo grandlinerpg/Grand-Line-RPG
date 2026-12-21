@@ -6,7 +6,7 @@ const db = getDatabase(app);
 
 let listaEfeitosFirebase = {};
 
-const PRECISAO_BASE_RANK = { 1: 90, 2: 85, 3: 80, 4: 75, 5: 70 };
+const PRECISAO_BASE_RANK = { 1: 80, 2: 75, 3: 70, 4: 65, 5: 60 };
 const CATEGORIAS_COM_PRECISAO = ["Ofensivo", "Suplementar"];
 
 function precisaoBase(rank){

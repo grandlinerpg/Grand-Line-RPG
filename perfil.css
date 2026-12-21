@@ -233,17 +233,31 @@
    MOBILE
 ========================= */
 @media (max-width: 700px) {
-  html, body {
+  html {
     margin: 0;
     width: 100%;
-    height: 100%;
+    height: 100dvh;
     overflow: hidden;
+  }
+
+  body {
+    margin: 0;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #navbar-container {
+    flex-shrink: 0;
   }
 
   .profile-container {
     width: 100%;
-    height: calc(100dvh - 9dvh);
-    min-height: calc(100dvh - 9dvh);
+    flex: 1;
+    min-height: 0;
+    height: auto;
     padding: 0;
     display: flex;
     flex-direction: column;
@@ -252,12 +266,12 @@
 
   .profile-card {
     width: 100%;
-    height: 100%;
+    flex: 1;
     min-height: 0;
     box-sizing: border-box;
     border: none;
     border-radius: 0;
-    padding: 1.5dvh 2dvh;
+    padding: 1.2dvh 2.5vw;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -267,19 +281,26 @@
   .profile-header {
     flex-direction: column;
     text-align: center;
-    gap: 0.8dvh;
-    padding: 1.2dvh;
+    gap: 0.6dvh;
+    padding: 1dvh;
+    flex-shrink: 1;
   }
 
   .char-image img {
-    width: min(16dvh, 34vw);
-    height: min(16dvh, 34vw);
+    width: min(13.5dvh, 30vw);
+    height: min(13.5dvh, 30vw);
+    display: block;
   }
 
   .char-info {
     align-items: center;
-    gap: 0.4dvh;
-    font-size: min(2.1dvh, 4.2vw);
+    gap: 0.3dvh;
+    font-size: min(1.9dvh, 3.8vw);
+    line-height: 1.2;
+  }
+
+  .char-info p {
+    margin: 0;
   }
 
   .level-badge {
@@ -287,19 +308,20 @@
     top: auto;
     right: auto;
     transform: none;
-    width: min(9.5dvh, 20vw);
-    height: min(9.5dvh, 20vw);
-    margin-top: 0.3dvh;
+    width: min(8dvh, 18vw);
+    height: min(8dvh, 18vw);
+    margin-top: 0.2dvh;
   }
 
   .level-badge span {
-    font-size: min(2.8dvh, 5.5vw);
+    font-size: min(2.4dvh, 5vw);
   }
 
   .title-center {
-    font-size: min(2.3dvh, 4.8vw);
-    margin: 0.6dvh 0;
-    gap: 2dvh;
+    font-size: min(2dvh, 4.4vw);
+    margin: 0.3dvh 0;
+    gap: 1.5dvh;
+    line-height: 1.1;
   }
 
   .title-center::before,
@@ -308,47 +330,50 @@
   }
 
   .top-stats {
-    gap: 1dvh;
+    gap: 0.8dvh;
     margin: 0;
   }
 
   .stat-box {
-    padding: 1dvh;
-    font-size: min(1.9dvh, 4vw);
+    padding: 0.8dvh;
+    font-size: min(1.8dvh, 3.8vw);
+    line-height: 1.2;
   }
 
   .profile-grid {
     grid-template-columns: 1fr;
-    gap: 0.8dvh;
+    gap: 0.6dvh;
     margin: 0;
   }
 
   .profile-grid div {
-    padding: 1.1dvh;
-    font-size: min(1.9dvh, 4vw);
+    padding: 0.9dvh 1.2dvh;
+    font-size: min(1.8dvh, 3.8vw);
+    line-height: 1.2;
   }
 
   .stats {
     grid-template-columns: 1fr;
-    gap: 0.8dvh;
+    gap: 0.6dvh;
     margin: 0;
   }
 
   .stats div {
-    padding: 1dvh;
-    font-size: min(1.9dvh, 4vw);
+    padding: 0.8dvh;
+    font-size: min(1.8dvh, 3.8vw);
   }
 
   .profile-buttons {
     flex-wrap: nowrap;
     justify-content: space-evenly;
-    gap: 0.8dvh;
+    gap: 0.6dvh;
     margin-top: 0;
     width: 100%;
+    flex-shrink: 0;
   }
 
   .image-button img {
-    width: min(11dvh, 21vw);
+    width: min(9.5dvh, 20vw);
     height: auto;
   }
 }

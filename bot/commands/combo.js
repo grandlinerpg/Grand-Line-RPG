@@ -729,6 +729,33 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     if (ehAtk) {
         const atkSkill = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
         const ataqueTotal = atkSkill + equipRes.soma + forAtual;
+        const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
+
+        const dexAtual = Number(jogadorArena.dex) || 0;
+        const agiAlvo = Number(oponenteArena.agi) || 0;
+        const acertoBase = Math.max(0, 80 - (skillRank - 1) * 5);
+        const diffAcerto = dexAtual - agiAlvo;
+        const acertoTotal = Math.min(100, Math.max(0, acertoBase + diffAcerto));
+        const sinalAcerto = diffAcerto < 0 ? '-' : '+';
+        const textoAcerto = `${acertoBase} ${sinalAcerto} ${Math.abs(diffAcerto)} = ${acertoTotal}%`;
+
+        const sorte = Math.floor(Math.random() * 100) + 1;
+        const acertou = sorte > (100 - acertoTotal);
+
+        arenaAtiva.acoesTurno[chaveTurnoJogador].atk = true;
+        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
+        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
+        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
+
+        if (!acertou) {
+            const legendaErroAtk = `*${skillNomeFormatado}*\n\n` +
+                                   `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n` +
+                                   `> Acerto: ${textoAcerto}\n\n` +
+                                   `O ataque errou o adversário e não causou dano.\n\n` +
+                                   `> Sorte: ${sorte}`;
+
+            return { ok: true, tipo: acao.tipo, skill, legenda: legendaErroAtk, checarDerrota: false };
+        }
 
         if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === oponenteArena.uid) {
             const atkAntigo = arenaAtiva.ataquePendente;
@@ -768,17 +795,10 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         oponenteArena.res = resRestante;
         oponenteArena.hp = hpRestante;
 
-        arenaAtiva.acoesTurno[chaveTurnoJogador].atk = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
-        jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
-        registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
-
         const textoResumoSimulado = passouRes
             ? `O ataque passou a Res do adversário e atingiu o HP.`
             : `O ataque não superou a Res do adversário e não causou dano ao HP.`;
 
-        const partesAtk = [atkSkill, ...equipRes.valores, `${forAtual} (For)`];
-        const sorte = Math.floor(Math.random() * 100) + 1;
         const textoSorte = sorte > 95 ? `${sorte} 💥` : `${sorte}`;
         const linhaResAtk = reducaoRes === 0
             ? `> Res: Intacto`
@@ -789,8 +809,9 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         let legendaAtk = `*${skillNomeFormatado}*\n\n` +
                          `> Atk: ${partesAtk.join(' + ')} = ${ataqueTotal}\n` +
-                         `> Sorte: ${textoSorte}\n\n` +
+                         `> Acerto: ${textoAcerto}\n\n` +
                          `${textoResumoSimulado}\n\n` +
+                         `> Sorte: ${textoSorte}\n` +
                          `${linhaResAtk}\n` +
                          `${linhaHpAtk}`;
 

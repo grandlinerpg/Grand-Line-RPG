@@ -697,7 +697,7 @@ function iniciarTimerTurnoMaximo(grupoJid, sock) {
             limparTimersBatalha(b);
             await resetarArenaAguardando(grupoJid, b);
         }
-    }, 30 * 60 * 1000);
+    }, 15 * 60 * 1000);
 }
 
 async function obterArenaAtiva(grupoJid) {

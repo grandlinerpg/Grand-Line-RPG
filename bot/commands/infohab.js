@@ -142,7 +142,7 @@ function montarLista(titulo, itens, base) {
 }
 
 /** Atributos (ATK/DEF/POW) e atributos consumidos (STM), com as mesmas regras da ficha do site */
-function calcularAtributos(skill, base) {
+function calcularAtributos(skill, base, temPassarRes = false) {
     const rankBase = base?.ATRIBUTOS_RANK?.[Number(skill.rank)] || {};
     const attrs = skill.atributos || {};
     const valor = (campo) => (temValor(attrs[campo]) ? attrs[campo] : rankBase[campo]);
@@ -150,7 +150,12 @@ function calcularAtributos(skill, base) {
     const atributos = [];
     if (skill.categoria === 'Ofensivo' && temValor(valor('atk'))) atributos.push(`ATK ${formatarNumero(valor('atk'))}`);
     if (skill.categoria === 'Defensivo' && temValor(valor('def'))) atributos.push(`DEF ${formatarNumero(valor('def'))}`);
-    if (temValor(attrs.pow)) atributos.push(`POW ${formatarNumero(attrs.pow)}`);
+    const powValor = temValor(attrs.pow)
+        ? attrs.pow
+        : (skill.categoria === 'Suplementar' && temPassarRes
+            ? (temValor(rankBase.atk) ? rankBase.atk : rankBase.maestria?.[1])
+            : null);
+    if (temValor(powValor)) atributos.push(`POW ${formatarNumero(powValor)}`);
 
     const consumidos = [];
     if (temValor(valor('stm'))) consumidos.push(`STM ${formatarNumero(valor('stm'))}`);
@@ -169,7 +174,11 @@ function listarIdsEfeitos(skill) {
 function montarDetalhe(item, efeitosDb, base) {
     const { skill } = item;
     const rankBase = base?.ATRIBUTOS_RANK?.[Number(skill.rank)] || {};
-    const { atributos, consumidos } = calcularAtributos(skill, base);
+    const efeitos = listarIdsEfeitos(skill)
+        .map(id => efeitosDb?.[id])
+        .filter(Boolean);
+    const temPassarRes = efeitos.some(ef => ef.passarRes === true);
+    const { atributos, consumidos } = calcularAtributos(skill, base, temPassarRes);
 
     let texto = `*${String(skill.nome).toUpperCase()}*\n\n`;
 
@@ -193,10 +202,6 @@ function montarDetalhe(item, efeitosDb, base) {
         precisao = rankBase.precisao;
     }
     if (temValor(precisao)) texto += `* *Precisão:* ${precisao}%\n`;
-
-    const efeitos = listarIdsEfeitos(skill)
-        .map(id => efeitosDb?.[id])
-        .filter(Boolean);
 
     if (efeitos.length) {
         texto += `\n✨ *Efeitos:*\n`;

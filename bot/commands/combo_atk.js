@@ -131,6 +131,9 @@ function executarAtk(ctx) {
     arenaAtiva.ataquePendentePropriedades = propsEfetivasSkill;
     arenaAtiva.ataquePendentePerc = percAtk;
     delete arenaAtiva.ataquePendenteDegradacoes;
+    delete arenaAtiva.ataquePendenteEfeitos;
+    delete arenaAtiva.ataquePendenteResDescontada;
+    delete arenaAtiva.ataquePendenteDanoHp;
 
     const resAtualOp = Number(oponenteArena.res);
     const hpAtualOp = Number(oponenteArena.hp);
@@ -148,6 +151,9 @@ function executarAtk(ctx) {
 
     oponenteArena.res = resRestante;
     oponenteArena.hp = hpRestante;
+
+    arenaAtiva.ataquePendenteResDescontada = resAtualOp - resRestante;
+    arenaAtiva.ataquePendenteDanoHp = hpAtualOp - hpRestante;
 
     const textoResumoSimulado = passouRes
         ? `O ataque superou a Res do adversário e atingiu o HP.`
@@ -170,9 +176,25 @@ function executarAtk(ctx) {
                      `${linhaHpAtk}`;
 
     const degradacoesAplicadas = [];
-    const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, oponenteArena, turnoAtual, true, ataqueTotal, degradacoesAplicadas, levelSkillJogador);
+    const efeitosAplicados = [];
+    const blocoEfeitosAtk = aplicarEFormatarEfeitosSkill(
+        skill,
+        bancoEfeitos,
+        oponenteArena,
+        turnoAtual,
+        true,
+        ataqueTotal,
+        degradacoesAplicadas,
+        levelSkillJogador,
+        0,
+        passouRes,
+        efeitosAplicados
+    );
     if (degradacoesAplicadas.length) {
         arenaAtiva.ataquePendenteDegradacoes = degradacoesAplicadas;
+    }
+    if (efeitosAplicados.length) {
+        arenaAtiva.ataquePendenteEfeitos = efeitosAplicados;
     }
     if (blocoEfeitosAtk) {
         legendaAtk += `\n\n${blocoEfeitosAtk}`;

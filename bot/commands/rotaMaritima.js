@@ -245,7 +245,7 @@ async function dispararRotaNoGrupo(chatJid, sock) {
 async function handleRotaCommands(sock, m, text, from) {
     const cmd = text.trim().toLowerCase();
 
-    if (cmd === '!iniciarrota' || cmd === '!rotamaritima') {
+    if (cmd === '!rota' || cmd === '!rotamaritima') {
         await dispararRotaNoGrupo(from, sock);
         return true;
     }

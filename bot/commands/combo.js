@@ -12,48 +12,58 @@ const {
 
 const CLOUDINARY_HABILIDADES = 'https://res.cloudinary.com/djh45admn/image/upload/v1781908673';
 
-const ATRIBUTOS_RANK = {
-    1: { stm: 2, atk: 2, def: 2 },
-    2: { stm: 4, atk: 4, def: 4 },
-    3: { stm: 8, atk: 8, def: 8 },
-    4: { stm: 15, atk: 10, def: 10 },
-    5: { stm: 20, atk: 15, def: 15 }
-};
+let ATRIBUTOS_RANK = {};
+let ATRIBUTOS_EQUIPAMENTO_RANK = {};
+let MAESTRIA_VALORES = {};
+let ESSENCIAS_RANK = {};
+let PERCENTUAL_PROPRIEDADE = {};
 
-const ATRIBUTOS_EQUIPAMENTO_RANK = {
-    1: { atk: 2, def: 2, stm: 2 },
-    2: { atk: 4, def: 4, stm: 4 },
-    3: { atk: 6, def: 6, stm: 6 },
-    4: { atk: 8, def: 8, stm: 8 },
-    5: { atk: 10, def: 10, stm: 10 }
-};
+function normalizarMapaPorIndice(dados) {
+    const resultado = {};
+    if (!dados || typeof dados !== 'object') return resultado;
+    for (const [k, v] of Object.entries(dados)) {
+        if (v === null || v === undefined) continue;
+        resultado[k] = v;
+    }
+    return resultado;
+}
 
-const MAESTRIA_VALORES = {
-    1: { 1: 2,  2: 5,  3: 10 },
-    2: { 1: 4,  2: 10, 3: 20 },
-    3: { 1: 8,  2: 15, 3: 30 },
-    4: { 1: 10, 2: 20, 3: 40 },
-    5: { 1: 15, 2: 30, 3: 50 }
-};
+function aplicarDadosBase(baseData) {
+    if (!baseData || typeof baseData !== 'object') {
+        throw new Error('Nó /base não encontrado ou vazio no Firebase.');
+    }
 
-const ESSENCIAS_RANK = {
-    1: 1,
-    2: 2,
-    3: 3,
-    4: 5,
-    5: 6
-};
+    const ranks = normalizarMapaPorIndice(baseData.ATRIBUTOS_RANK);
+    const equipRanks = normalizarMapaPorIndice(baseData.ATRIBUTOS_EQUIPAMENTO_RANK);
+    const essencias = normalizarMapaPorIndice(baseData.ESSENCIAS_RANK);
+    const props = {};
+    const maestrias = {};
 
-const PERCENTUAL_PROPRIEDADE = {
-    cortante: 0.12,
-    perfurante: 0.12,
-    sobrenatural: 0.10,
-    contundente: 0.10
-};
+    for (const [rankKey, rankObj] of Object.entries(ranks)) {
+        if (rankObj && typeof rankObj === 'object' && rankObj.maestria) {
+            maestrias[rankKey] = normalizarMapaPorIndice(rankObj.maestria);
+        }
+    }
+
+    if (baseData.PERCENTUAL_PROPRIEDADE && typeof baseData.PERCENTUAL_PROPRIEDADE === 'object') {
+        for (const [k, v] of Object.entries(baseData.PERCENTUAL_PROPRIEDADE)) {
+            const num = Number(v);
+            if (Number.isFinite(num)) {
+                props[normalizar(k)] = num;
+            }
+        }
+    }
+
+    ATRIBUTOS_RANK = ranks;
+    ATRIBUTOS_EQUIPAMENTO_RANK = equipRanks;
+    MAESTRIA_VALORES = maestrias;
+    ESSENCIAS_RANK = essencias;
+    PERCENTUAL_PROPRIEDADE = props;
+}
 
 function obterCustoEssencia(rank) {
     const r = Number(rank) || 1;
-    return ESSENCIAS_RANK[r] || r;
+    return Number(ESSENCIAS_RANK[r]) || r;
 }
 
 function normalizar(str) {
@@ -181,7 +191,7 @@ function obterAtributoBaseSkill(skill, tipo = 'atk', levelSkill = 1) {
     const rankValido = MAESTRIA_VALORES[rank] ? rank : 1;
     const levelValido = Math.min(3, Math.max(1, Number(levelSkill) || 1));
     if (tipo === 'atk' || tipo === 'def') {
-        const tabelaRank = MAESTRIA_VALORES[rankValido];
+        const tabelaRank = MAESTRIA_VALORES[rankValido] || {};
         return Number(tabelaRank[levelValido]) || 0;
     }
     const baseRank = ATRIBUTOS_RANK[rankValido] || {};
@@ -203,7 +213,7 @@ function obterAtributoBaseSkill(skill, tipo = 'atk', levelSkill = 1) {
 function obterAtributoEquipamento(skill, tipo = 'atk') {
     const rank = Number(skill?.rank) || 1;
     const rankValido = ATRIBUTOS_EQUIPAMENTO_RANK[rank] ? rank : 1;
-    const baseRank = ATRIBUTOS_EQUIPAMENTO_RANK[rankValido];
+    const baseRank = ATRIBUTOS_EQUIPAMENTO_RANK[rankValido] || {};
     const attrs = skill?.atributos || {};
     const valAttr = Number(attrs[tipo]);
 
@@ -413,6 +423,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
     const skillId = habResult.id;
     const categoriaSkill = normalizar(skill.categoria);
     const skillRank = Number(skill.rank) || 1;
+    const cooldownBaseSkill = Number(ATRIBUTOS_RANK[skillRank]?.cooldown ?? skillRank);
     const skillNomeFormatado = String(skill.nome).toUpperCase();
 
     const numVez = arenaAtiva.jogadorVez || 1;
@@ -570,7 +581,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const stmConsumoSup = Number(obterAtributoBaseSkill(skill, 'stm', levelSkillJogador)) || 2;
         jogadorArena.essencias -= essenciaNecessariaSup;
-        jogadorArena.cooldowns[nomeChaveCdSup] = skillRank + 1;
+        jogadorArena.cooldowns[nomeChaveCdSup] = cooldownBaseSkill + 1;
         jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumoSup);
         registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumoSup);
 
@@ -733,7 +744,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
 
         const dexAtual = Number(jogadorArena.dex) || 0;
         const agiAlvo = Number(oponenteArena.agi) || 0;
-        const acertoBase = Math.max(0, 80 - (skillRank - 1) * 5);
+        const acertoBase = Math.max(0, Number(ATRIBUTOS_RANK[skillRank]?.precisao) || 0);
         const diffAcerto = dexAtual - agiAlvo;
         const acertoTotal = Math.min(100, Math.max(0, acertoBase + diffAcerto));
         const sinalAcerto = diffAcerto < 0 ? '-' : '+';
@@ -743,7 +754,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         const acertou = sorte === 1 ? false : (sorte === 100 ? true : sorte > (100 - acertoTotal));
 
         arenaAtiva.acoesTurno[chaveTurnoJogador].atk = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
+        jogadorArena.cooldowns[nomeChaveCd] = cooldownBaseSkill + 1;
         jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
         registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
 
@@ -903,7 +914,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         }
 
         arenaAtiva.acoesTurno[chaveTurnoJogador].def = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
+        jogadorArena.cooldowns[nomeChaveCd] = cooldownBaseSkill + 1;
         jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
         registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
 
@@ -993,7 +1004,7 @@ function executarAcaoNaArena(arenaAtiva, bancoHabilidades, playersData, senderId
         }
 
         arenaAtiva.acoesTurno[chaveTurnoJogador].clash = true;
-        jogadorArena.cooldowns[nomeChaveCd] = skillRank + 1;
+        jogadorArena.cooldowns[nomeChaveCd] = cooldownBaseSkill + 1;
         jogadorArena.cooldowns['Counter-Clash'] = 2;
         jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
         registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
@@ -1070,11 +1081,14 @@ async function handleComboCommands(sock, m, text, from) {
             return true;
         }
 
-        const [habilidadesRes, playersRes, efeitosRes] = await Promise.all([
+        const [habilidadesRes, playersRes, efeitosRes, baseRes] = await Promise.all([
             axios.get(`${FIREBASE_URL}/habilidades.json`),
             axios.get(`${FIREBASE_URL}/players.json`),
-            axios.get(`${FIREBASE_URL}/efeitos.json`).catch(() => ({ data: {} }))
+            axios.get(`${FIREBASE_URL}/efeitos.json`).catch(() => ({ data: {} })),
+            axios.get(`${FIREBASE_URL}/base.json`)
         ]);
+
+        aplicarDadosBase(baseRes.data);
 
         const bancoHabilidades = habilidadesRes.data || {};
         const playersData = playersRes.data || {};

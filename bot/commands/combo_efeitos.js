@@ -102,6 +102,16 @@ function obterDadosMaestriaEfeito(dadosEfeito, levelSkill = 1) {
     return (entrada && typeof entrada === 'object') ? entrada : null;
 }
 
+function efeitoExigePassarRes(dadosEfeito, dadosMaestria = null) {
+    const raw = (dadosMaestria && dadosMaestria.passarRes !== undefined && dadosMaestria.passarRes !== null)
+        ? dadosMaestria.passarRes
+        : dadosEfeito?.passarRes;
+    if (typeof raw === 'boolean') return raw;
+    if (typeof raw === 'number') return raw === 1;
+    if (typeof raw === 'string') return ['true', '1', 'sim'].includes(normalizar(raw));
+    return false;
+}
+
 function obterDuracaoSkillMaestria(skill, levelSkill = 1) {
     const maestriaNode = skill?.maestria;
     if (maestriaNode && typeof maestriaNode === 'object') {
@@ -150,7 +160,7 @@ function garantirListaEfeitosAtivos(jogadorArena) {
     return jogadorArena.efeitosAtivos;
 }
 
-function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null, levelSkill = 1, duracaoOverride = 0) {
+function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual = 1, ehDebuff = false, ataqueBaseDegradacao = 0, registroDegradacoes = null, levelSkill = 1, duracaoOverride = 0, passouRes = true, registroEfeitosAplicados = null) {
     const listaEfeitos = obterEfeitosSkill(skill);
     if (!listaEfeitos.length) return '';
 
@@ -169,6 +179,12 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
 
         const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
         const dadosMaestria = obterDadosMaestriaEfeito(dadosEfeito, levelSkill);
+        const exigePassarRes = efeitoExigePassarRes(dadosEfeito, dadosMaestria);
+
+        if (ehDebuff && exigePassarRes && !passouRes) {
+            continue;
+        }
+
         const emoji = String(dadosEfeito?.emoji || '').trim();
         const nome = String(dadosEfeito?.nome || item).trim();
         const nomeNorm = normalizar(nome);
@@ -218,6 +234,15 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
         if (efeitoExistente) {
             const degAnterior = Number(efeitoExistente.degradacaoResPorTurno) || 0;
             const percAnterior = Number(efeitoExistente.degradacaoPerc) || 0;
+            const estadoAnterior = {
+                duracao: efeitoExistente.duracao,
+                turnoAtivado: efeitoExistente.turnoAtivado,
+                turnoEfeito: efeitoExistente.turnoEfeito,
+                origemSkill: efeitoExistente.origemSkill,
+                emoji: efeitoExistente.emoji,
+                degradacaoResPorTurno: degAnterior,
+                degradacaoPerc: percAnterior
+            };
 
             efeitoExistente.duracao = duracao;
             efeitoExistente.turnoAtivado = Number(turnoAtual) || 1;
@@ -292,6 +317,17 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
 
                     algumComAtributos = true;
                 }
+            }
+
+            if (Array.isArray(registroEfeitosAplicados)) {
+                registroEfeitosAplicados.push({
+                    chave: norm,
+                    nome,
+                    exigePassarRes,
+                    eraExistente: true,
+                    estadoAnterior,
+                    deltasAplicados: null
+                });
             }
 
             blocos.push(linhasBloco.join('\n'));
@@ -383,6 +419,17 @@ function aplicarEFormatarEfeitosSkill(skill, bancoEfeitos, alvoArena, turnoAtual
             });
         }
 
+        if (Array.isArray(registroEfeitosAplicados)) {
+            registroEfeitosAplicados.push({
+                chave: norm,
+                nome,
+                exigePassarRes,
+                eraExistente: false,
+                estadoAnterior: null,
+                deltasAplicados: Object.keys(deltasAplicados).length ? { ...deltasAplicados } : null
+            });
+        }
+
         blocos.push(linhasBloco.join('\n'));
     }
 
@@ -396,7 +443,7 @@ function reverterDegradacoesAtaque(alvoArena, listaDegradacoes) {
     for (const deg of listaDegradacoes) {
         const resDescontada = Number(deg.resDescontada) || 0;
         if (resDescontada > 0) {
-            alvoArena.res = Math.min(100, (Number(alvoArena.res) || 0) + resDescontada);
+            alvoArena.res = (Number(alvoArena.res) || 0) + resDescontada;
         }
 
         const chaveNorm = normalizar(deg.chave);
@@ -409,6 +456,45 @@ function reverterDegradacoesAtaque(alvoArena, listaDegradacoes) {
             } else {
                 ef.degradacaoResPorTurno = 0;
             }
+        }
+    }
+}
+
+function reverterEfeitosAtaque(alvoArena, listaEfeitosAplicados) {
+    if (!alvoArena || !Array.isArray(listaEfeitosAplicados) || !listaEfeitosAplicados.length) return;
+    const listaAtivos = garantirListaEfeitosAtivos(alvoArena);
+
+    for (const reg of listaEfeitosAplicados) {
+        if (!reg) continue;
+        const chaveNorm = normalizar(reg.chave);
+        const nomeNorm = normalizar(reg.nome);
+
+        if (reg.eraExistente) {
+            const ef = listaAtivos.find(e => e && (normalizar(e.chave) === chaveNorm || normalizar(e.nome) === nomeNorm));
+            if (ef && reg.estadoAnterior) {
+                ef.duracao = reg.estadoAnterior.duracao;
+                ef.turnoAtivado = reg.estadoAnterior.turnoAtivado;
+                ef.turnoEfeito = reg.estadoAnterior.turnoEfeito;
+                ef.origemSkill = reg.estadoAnterior.origemSkill;
+                ef.emoji = reg.estadoAnterior.emoji;
+                ef.degradacaoResPorTurno = reg.estadoAnterior.degradacaoResPorTurno;
+                ef.degradacaoPerc = reg.estadoAnterior.degradacaoPerc;
+            }
+            continue;
+        }
+
+        if (reg.deltasAplicados && typeof reg.deltasAplicados === 'object') {
+            for (const chaveAttr of ORDEM_ATRIBUTOS_EFEITO) {
+                const delta = Number(reg.deltasAplicados[chaveAttr]);
+                if (!Number.isFinite(delta) || delta === 0) continue;
+                const valorAtual = Number(alvoArena[chaveAttr]) || 0;
+                alvoArena[chaveAttr] = Math.max(0, valorAtual - delta);
+            }
+        }
+
+        const idxEf = listaAtivos.findIndex(e => e && (normalizar(e.chave) === chaveNorm || normalizar(e.nome) === nomeNorm));
+        if (idxEf !== -1) {
+            listaAtivos.splice(idxEf, 1);
         }
     }
 }
@@ -488,10 +574,12 @@ module.exports = {
     obterEfeitosSkill,
     buscarEfeitoNoBanco,
     obterDadosMaestriaEfeito,
+    efeitoExigePassarRes,
     obterDuracaoSkillMaestria,
     obterMaiorDuracaoEfeitosSkill,
     garantirListaEfeitosAtivos,
     aplicarEFormatarEfeitosSkill,
     reverterDegradacoesAtaque,
+    reverterEfeitosAtaque,
     recalcularDegradacoesNaDefesa
 };

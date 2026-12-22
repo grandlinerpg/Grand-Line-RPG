@@ -11,7 +11,7 @@ const db = getDatabase(app);
 const fichaContainer = document.getElementById("ficha-container");
 let skillAtual = null;
 
-// Tabela de valores de ATK/DEF por Rank e Nível (1 a 3) - preenchida a partir do nó base
+// Tabela de valores de ATK/DEF/POW por Rank e Nível (1 a 3) - preenchida a partir do nó base
 export const MAESTRIA_VALORES = {};
 
 // Custo por evolução conforme o Rank (1 a 5) - preenchido a partir do nó base
@@ -69,20 +69,16 @@ async function carregarFichaHTML(){
     }
 
     const res = await fetch(
-      location.pathname.includes("/guia/")
-      ? "../perfil/ficha.html"
-      : "perfil/ficha.html"
+        location.pathname.includes("/guia/")
+            ? "../perfil/ficha.html"
+            : "perfil/ficha.html"
     );
     const html = await res.text();
 
-    fichaContainer.insertAdjacentHTML(
-        "beforeend",
-        html
-    );
+    fichaContainer.insertAdjacentHTML("beforeend", html);
 
     const closeBtn = document.getElementById("close-ficha");
-
-    closeBtn?.addEventListener("click",()=>{
+    closeBtn?.addEventListener("click", () => {
         const modal = document.getElementById("ficha-modal");
         if(modal){
             modal.style.display = "none";
@@ -90,7 +86,6 @@ async function carregarFichaHTML(){
     });
 
     const img = document.getElementById("ficha-img");
-
     img?.addEventListener("click", () => {
         if(window.abrirCard && skillAtual){
             window.abrirCard(skillAtual);
@@ -100,17 +95,18 @@ async function carregarFichaHTML(){
 
 async function carregarEfeitos(skill){
     const efeitoBox = document.getElementById("ficha-efeitoss");
+    let temPassarRes = false;
 
     if(!efeitoBox){
         console.log("ERRO: ficha-efeitoss não existe");
-        return;
+        return false;
     }
 
     efeitoBox.innerHTML = "";
 
     if(!skill.efeito || skill.efeito.length === 0){
         efeitoBox.style.display = "none";
-        return;
+        return false;
     }
 
     let listaEfeitos = [];
@@ -127,12 +123,20 @@ async function carregarEfeitos(skill){
         listaEfeitos = [skill.efeito];
     }
 
-    for(const id of listaEfeitos){
-        const efeitoRef = ref(db,"efeitos/"+id);
-        const snap = await get(efeitoRef);
+    const resultados = await Promise.all(
+        listaEfeitos.map((id) =>
+            get(ref(db, "efeitos/" + id)).then((snap) => ({ id, snap }))
+        )
+    );
 
+    for(const { id, snap } of resultados){
         if(snap.exists()){
             const efeito = snap.val();
+
+            if(efeito.passarRes === true){
+                temPassarRes = true;
+            }
+
             const span = document.createElement("span");
 
             if(efeito.figure){
@@ -146,11 +150,9 @@ async function carregarEfeitos(skill){
             }
 
             span.title = efeito.nome || "";
-
-            // ABRIR FICHA DO EFEITO AO CLICAR
             span.style.cursor = "pointer";
 
-            span.onclick = ()=>{
+            span.onclick = () => {
                 if(window.abrirEfeito){
                     window.abrirEfeito(id);
                 }else{
@@ -167,6 +169,8 @@ async function carregarEfeitos(skill){
     }else{
         efeitoBox.style.display = "none";
     }
+
+    return temPassarRes;
 }
 
 function atualizarLinha(idLinha, idTexto, valor){
@@ -204,7 +208,6 @@ window.abrirFicha = async function(
     window.skillSub = sub;
 
     const modal = document.getElementById("ficha-modal");
-
     if(!modal){
         console.log("ERRO: ficha-modal não encontrado");
         return;
@@ -229,21 +232,16 @@ window.abrirFicha = async function(
     }
     nivelSkill = Math.min(Math.max(nivelSkill, 1), 3);
 
-    // reseta linhas escondidas de outra skill
-    document
-    .querySelectorAll(".ficha-table tr")
-    .forEach(linha=>{
+    // Reseta linhas escondidas de outra skill
+    document.querySelectorAll(".ficha-table tr").forEach((linha) => {
         linha.style.display = "";
     });
 
-    document
-    .querySelectorAll(".ficha-atributo")
-    .forEach(attr=>{
+    document.querySelectorAll(".ficha-atributo").forEach((attr) => {
         attr.style.display = "";
     });
 
     const img = document.getElementById("ficha-img");
-
     if(img){
         img.src = `https://res.cloudinary.com/djh45admn/image/upload/v1781908673/${skill.img}.jpg`;
     }
@@ -254,13 +252,12 @@ window.abrirFicha = async function(
     // =====================
     // EFEITO DA SKILL
     // =====================
-    carregarEfeitos(skill);
+    const temPassarRes = await carregarEfeitos(skill);
 
     // =====================
     // CUSTO DA SKILL
     // =====================
     const cost = document.getElementById("ficha-cost");
-
     if(cost){
         cost.innerText = `${skill.custo || 0} PTS`;
     }
@@ -304,6 +301,7 @@ window.abrirFicha = async function(
     const valorMaestriaAtual = atributoRankAtual?.maestria?.[nivelSkill] ?? MAESTRIA_VALORES[rankNum]?.[nivelSkill] ?? 2;
     const ehPassiva = skill.categoria === "Passiva";
     const permiteAtributosExtras = ["Passiva", "Suporte", "Suplementar"].includes(skill.categoria);
+    const suplementarComPow = skill.categoria === "Suplementar" && temPassarRes;
 
     // STM: oculto se for Passiva; caso contrário exibe manual ou padrão do rank
     if(ehPassiva){
@@ -342,12 +340,17 @@ window.abrirFicha = async function(
     }
     atualizarAtributo("atributo-def", "ficha-def", defFinal);
 
-    // POW manual
-    atualizarAtributo(
-        "atributo-pow",
-        "ficha-pow",
-        skill.atributos?.pow
-    );
+    // POW: manual ou igual ATK/DEF (com maestria) para Suplementar com efeito passarRes: true
+    const temPowManual = skill.atributos?.pow !== "" && skill.atributos?.pow !== undefined && skill.atributos?.pow !== null;
+    let powFinal = temPowManual ? skill.atributos.pow : null;
+    if(suplementarComPow){
+        if(temPowManual && nivelSkill === 1){
+            powFinal = skill.atributos.pow;
+        }else{
+            powFinal = valorMaestriaAtual;
+        }
+    }
+    atualizarAtributo("atributo-pow", "ficha-pow", powFinal);
 
     // Atributos extras (Passiva, Suporte, Suplementar): só exibem se existirem em skill.atributos e forem != 0
     const atributosExtras = [
@@ -374,7 +377,6 @@ window.abrirFicha = async function(
     }
 
     let cooldownValor;
-
     if(ehPassiva){
         cooldownValor = null;
     }else if(skill.categoria === "Equipamento"){
@@ -387,17 +389,8 @@ window.abrirFicha = async function(
                 : cooldownBase;
     }
 
-    atualizarLinha(
-        "linha-cooldown",
-        "ficha-cooldown",
-        cooldownValor
-    );
-
-    atualizarLinha(
-        "linha-categoria",
-        "ficha-categoria",
-        skill.categoria
-    );
+    atualizarLinha("linha-cooldown", "ficha-cooldown", cooldownValor);
+    atualizarLinha("linha-categoria", "ficha-categoria", skill.categoria);
 
     let propriedadeTexto = "";
     if(Array.isArray(skill.propriedade)){
@@ -408,29 +401,15 @@ window.abrirFicha = async function(
         propriedadeTexto = String(skill.propriedade);
     }
 
-    atualizarLinha(
-        "linha-propriedade",
-        "ficha-propriedade",
-        propriedadeTexto
-    );
-
-    atualizarLinha(
-        "linha-alcance",
-        "ficha-alcance",
-        skill.alcance
-    );
-
-    atualizarLinha(
-        "linha-alvos",
-        "ficha-alvos",
-        skill.alvos
-    );
+    atualizarLinha("linha-propriedade", "ficha-propriedade", propriedadeTexto);
+    atualizarLinha("linha-alcance", "ficha-alcance", skill.alcance);
+    atualizarLinha("linha-alvos", "ficha-alvos", skill.alvos);
 
     // Precisão: valor próprio; no padrão, ofensivas e suplementares usam a base do rank
     let precisaoValor =
-    (skill.precisao !== undefined && skill.precisao !== null && skill.precisao !== "")
-        ? skill.precisao
-        : undefined;
+        (skill.precisao !== undefined && skill.precisao !== null && skill.precisao !== "")
+            ? skill.precisao
+            : undefined;
 
     if(precisaoValor === undefined && (skill.categoria === "Ofensivo" || skill.categoria === "Suplementar")){
         precisaoValor = base?.ATRIBUTOS_RANK?.[Number(skill.rank)]?.precisao;
@@ -439,16 +418,10 @@ window.abrirFicha = async function(
     atualizarLinha(
         "linha-precisao",
         "ficha-precisao",
-        precisaoValor !== undefined
-            ? `${precisaoValor}%`
-            : null
+        precisaoValor !== undefined ? `${precisaoValor}%` : null
     );
 
-    atualizarLinha(
-        "linha-degradation",
-        "ficha-degradation",
-        skill.degradation
-    );
+    atualizarLinha("linha-degradation", "ficha-degradation", skill.degradation);
 
     const costBox = document.getElementById("ficha-cost");
     const nivelInfo = document.getElementById("ficha-nivel-info");
@@ -458,11 +431,7 @@ window.abrirFicha = async function(
     const editBtn = document.querySelector("#ficha-modal #ficha-edit-btn");
 
     if(costBox){
-        if(mostrarCusto && !jaPossui){
-            costBox.style.display = "flex";
-        }else{
-            costBox.style.display = "none";
-        }
+        costBox.style.display = (mostrarCusto && !jaPossui) ? "flex" : "none";
     }
 
     if(nivelInfo){
@@ -478,9 +447,7 @@ window.abrirFicha = async function(
         if(mostrarComprar && !jaPossui){
             buyBtn.style.display = "block";
             buyBtn.onclick = () => {
-                document
-                    .getElementById("confirm-skill-modal")
-                    .style.display = "flex";
+                document.getElementById("confirm-skill-modal").style.display = "flex";
             };
         }else{
             buyBtn.style.display = "none";
@@ -489,7 +456,12 @@ window.abrirFicha = async function(
     }
 
     if(maestriaBtn){
-        const temMaestria = jaPossui && (skill.categoria === "Ofensivo" || skill.categoria === "Defensivo");
+        const temMaestria = jaPossui && (
+            skill.categoria === "Ofensivo" ||
+            skill.categoria === "Defensivo" ||
+            suplementarComPow
+        );
+
         if(temMaestria){
             maestriaBtn.style.display = "block";
             maestriaBtn.onclick = () => {
@@ -530,10 +502,6 @@ window.abrirFicha = async function(
             jaPossui ||
             Boolean(editBtn && editBtn.style.display === "block");
 
-        if(!temAlgoVisivel){
-            fichaBottom.style.display = "none";
-        }else{
-            fichaBottom.style.display = "flex";
-        }
+        fichaBottom.style.display = temAlgoVisivel ? "flex" : "none";
     }
 };

@@ -1,4 +1,91 @@
-const { reverterDegradacoesAtaque, recalcularDegradacoesNaDefesa } = require('./combo_efeitos');
+const { reverterDegradacoesAtaque, reverterEfeitosAtaque, recalcularDegradacoesNaDefesa } = require('./combo_efeitos');
+
+function prepararContraAcao(arenaAtiva, jogadorArena, percSkill, valorDefesaOuClash, normalizar) {
+    let ataqueRecebido = 0;
+    let percAtaqueRecebido = percSkill;
+    let degradacoesRecebidas = [];
+    let efeitosRecebidos = [];
+    let resDescontadaSalva = undefined;
+    let danoHpSalvo = undefined;
+
+    if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid) {
+        ataqueRecebido = arenaAtiva.ataquePendente;
+        percAtaqueRecebido = Number(arenaAtiva.ataquePendentePerc) || percSkill;
+        degradacoesRecebidas = Array.isArray(arenaAtiva.ataquePendenteDegradacoes) ? arenaAtiva.ataquePendenteDegradacoes : [];
+        efeitosRecebidos = Array.isArray(arenaAtiva.ataquePendenteEfeitos) ? arenaAtiva.ataquePendenteEfeitos : [];
+        resDescontadaSalva = arenaAtiva.ataquePendenteResDescontada;
+        danoHpSalvo = arenaAtiva.ataquePendenteDanoHp;
+
+        delete arenaAtiva.ataquePendente;
+        delete arenaAtiva.ataquePendenteAlvo;
+        delete arenaAtiva.ataquePendentePropriedades;
+        delete arenaAtiva.ataquePendentePerc;
+        delete arenaAtiva.ataquePendenteDegradacoes;
+        delete arenaAtiva.ataquePendenteEfeitos;
+        delete arenaAtiva.ataquePendenteResDescontada;
+        delete arenaAtiva.ataquePendenteDanoHp;
+    }
+
+    if (degradacoesRecebidas.length) {
+        reverterDegradacoesAtaque(jogadorArena, degradacoesRecebidas);
+    }
+
+    const danoRestante = (ataqueRecebido > 0 && ataqueRecebido > valorDefesaOuClash)
+        ? (ataqueRecebido - valorDefesaOuClash)
+        : 0;
+
+    const deltaResEfeitosRecebidos = efeitosRecebidos
+        .filter(ef => ef && !ef.eraExistente)
+        .reduce((acc, ef) => acc + (Number(ef.deltasAplicados?.res) || 0), 0);
+
+    let resDescontadaGolpe = 0;
+    let danoHpAnterior = 0;
+    let resBaseAntesGolpe = Number(jogadorArena.res) || 0;
+
+    if (ataqueRecebido > 0) {
+        if (resDescontadaSalva !== undefined && resDescontadaSalva !== null) {
+            resDescontadaGolpe = Number(resDescontadaSalva) || 0;
+            danoHpAnterior = Number(danoHpSalvo) || 0;
+            resBaseAntesGolpe = (Number(jogadorArena.res) || 0) + resDescontadaGolpe - deltaResEfeitosRecebidos;
+        } else {
+            const reducaoAntigaSimulada = Math.floor(ataqueRecebido * percAtaqueRecebido);
+            const resSemEfeito = (Number(jogadorArena.res) || 0) - deltaResEfeitosRecebidos;
+            resBaseAntesGolpe = Math.min(100, resSemEfeito + reducaoAntigaSimulada);
+            resDescontadaGolpe = Math.max(0, resBaseAntesGolpe - resSemEfeito);
+            danoHpAnterior = ataqueRecebido > resBaseAntesGolpe ? (ataqueRecebido - resBaseAntesGolpe) : 0;
+        }
+    }
+
+    const passouResFinal = danoRestante > resBaseAntesGolpe;
+
+    const efeitosParaReverter = efeitosRecebidos.filter(
+        ef => ef && (danoRestante <= 0 || (ef.exigePassarRes && !passouResFinal))
+    );
+
+    if (efeitosParaReverter.length) {
+        reverterEfeitosAtaque(jogadorArena, efeitosParaReverter);
+    }
+
+    const chavesRevertidas = new Set(efeitosParaReverter.map(ef => normalizar(ef.chave)));
+    const degradacoesRestantes = danoRestante <= 0
+        ? []
+        : degradacoesRecebidas.filter(deg => !chavesRevertidas.has(normalizar(deg.chave)));
+
+    const resAtual = (Number(jogadorArena.res) || 0) + resDescontadaGolpe;
+    const hpAtual = (Number(jogadorArena.hp) || 0) + danoHpAnterior;
+    jogadorArena.res = resAtual;
+    jogadorArena.hp = hpAtual;
+
+    return {
+        ataqueRecebido,
+        percAtaqueRecebido,
+        danoRestante,
+        resAtual,
+        hpAtual,
+        resBaseAntesGolpe,
+        degradacoesRestantes
+    };
+}
 
 function executarDefClash(ctx) {
     const {
@@ -19,6 +106,7 @@ function executarDefClash(ctx) {
     } = ctx;
 
     const {
+        normalizar,
         obterCustoEssencia,
         obterAtributoBaseSkill,
         obterPercentualResPorPropriedades,
@@ -122,53 +210,30 @@ function executarDefClash(ctx) {
         const metadeFor = Math.floor(forAtual * 0.5);
         const defTotal = defSkill + equipRes.soma + metadeFor;
 
-        let ataqueRecebido = 0;
-        let percAtaqueRecebido = percSkill;
-        let degradacoesRecebidas = [];
-        if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid) {
-            ataqueRecebido = arenaAtiva.ataquePendente;
-            percAtaqueRecebido = Number(arenaAtiva.ataquePendentePerc) || percSkill;
-            degradacoesRecebidas = Array.isArray(arenaAtiva.ataquePendenteDegradacoes) ? arenaAtiva.ataquePendenteDegradacoes : [];
-            delete arenaAtiva.ataquePendente;
-            delete arenaAtiva.ataquePendenteAlvo;
-            delete arenaAtiva.ataquePendentePropriedades;
-            delete arenaAtiva.ataquePendentePerc;
-            delete arenaAtiva.ataquePendenteDegradacoes;
-        }
-
-        if (degradacoesRecebidas.length) {
-            reverterDegradacoesAtaque(jogadorArena, degradacoesRecebidas);
-        }
+        const {
+            ataqueRecebido,
+            percAtaqueRecebido,
+            danoRestante,
+            resAtual,
+            hpAtual,
+            resBaseAntesGolpe,
+            degradacoesRestantes
+        } = prepararContraAcao(arenaAtiva, jogadorArena, percSkill, defTotal, normalizar);
 
         const percDefLabel = Math.round(percAtaqueRecebido * 100);
-
-        let resAtual = Number(jogadorArena.res);
-        if (ataqueRecebido > 0) {
-            const reducaoAntigaSimulada = Math.floor(ataqueRecebido * percAtaqueRecebido);
-            resAtual = Math.min(100, resAtual + reducaoAntigaSimulada);
-            let danoHpAnterior = 0;
-            if (ataqueRecebido > resAtual) {
-                danoHpAnterior = ataqueRecebido - resAtual;
-            }
-            jogadorArena.hp = Math.min(100, Number(jogadorArena.hp) + danoHpAnterior);
-        }
-
-        const hpAtual = Number(jogadorArena.hp);
         let danoHp = 0;
         let reducaoRes = 0;
         let resRestante = resAtual;
         let hpRestante = hpAtual;
-        let danoRestante = 0;
         let textoResumoDef = `A defesa bloqueou totalmente o ataque!`;
 
         if (ataqueRecebido > 0) {
-            if (ataqueRecebido > defTotal) {
-                danoRestante = ataqueRecebido - defTotal;
+            if (danoRestante > 0) {
                 reducaoRes = Math.floor(danoRestante * percAtaqueRecebido);
                 resRestante = Math.max(0, resAtual - reducaoRes);
 
-                if (danoRestante > resAtual) {
-                    danoHp = danoRestante - resAtual;
+                if (danoRestante > resBaseAntesGolpe) {
+                    danoHp = danoRestante - resBaseAntesGolpe;
                     hpRestante = Math.max(0, hpAtual - danoHp);
                 }
 
@@ -204,8 +269,8 @@ function executarDefClash(ctx) {
                          `${linhaResDef}\n` +
                          `${linhaHpDef}`;
 
-        if (degradacoesRecebidas.length) {
-            const blocoDegDef = recalcularDegradacoesNaDefesa(jogadorArena, degradacoesRecebidas, danoRestante);
+        if (degradacoesRestantes.length) {
+            const blocoDegDef = recalcularDegradacoesNaDefesa(jogadorArena, degradacoesRestantes, danoRestante);
             if (blocoDegDef) {
                 legendaDef += `\n\n${blocoDegDef}`;
             }
@@ -220,32 +285,17 @@ function executarDefClash(ctx) {
     const atkSkill = obterAtributoBaseSkill(skill, 'atk', levelSkillJogador);
     const clashTotal = atkSkill + equipRes.soma + forAtual;
 
-    let ataqueRecebido = 0;
-    let percAtaqueRecebido = percSkill;
-    if (arenaAtiva.ataquePendente && arenaAtiva.ataquePendenteAlvo === jogadorArena.uid) {
-        ataqueRecebido = arenaAtiva.ataquePendente;
-        percAtaqueRecebido = Number(arenaAtiva.ataquePendentePerc) || percSkill;
-        delete arenaAtiva.ataquePendente;
-        delete arenaAtiva.ataquePendenteAlvo;
-        delete arenaAtiva.ataquePendentePropriedades;
-        delete arenaAtiva.ataquePendentePerc;
-        delete arenaAtiva.ataquePendenteDegradacoes;
-    }
+    const {
+        ataqueRecebido,
+        percAtaqueRecebido,
+        danoRestante,
+        resAtual,
+        hpAtual,
+        resBaseAntesGolpe,
+        degradacoesRestantes
+    } = prepararContraAcao(arenaAtiva, jogadorArena, percSkill, clashTotal, normalizar);
 
     const percClashLabel = Math.round(percAtaqueRecebido * 100);
-
-    let resAtual = Number(jogadorArena.res);
-    if (ataqueRecebido > 0) {
-        const reducaoAntigaSimulada = Math.floor(ataqueRecebido * percAtaqueRecebido);
-        resAtual = Math.min(100, resAtual + reducaoAntigaSimulada);
-        let danoHpAnterior = 0;
-        if (ataqueRecebido > resAtual) {
-            danoHpAnterior = ataqueRecebido - resAtual;
-        }
-        jogadorArena.hp = Math.min(100, Number(jogadorArena.hp) + danoHpAnterior);
-    }
-
-    const hpAtual = Number(jogadorArena.hp);
     let danoHp = 0;
     let reducaoRes = 0;
     let resRestante = resAtual;
@@ -253,15 +303,16 @@ function executarDefClash(ctx) {
     let textoResumoClash = `Você utilizou uma skill ofensiva para chocar diretamente com o ataque rival!`;
 
     if (ataqueRecebido > 0) {
-        if (clashTotal >= ataqueRecebido) {
+        if (danoRestante <= 0) {
+            jogadorArena.res = resAtual;
+            jogadorArena.hp = hpAtual;
             textoResumoClash = `Sua investida anulou completamente o ataque rival!`;
         } else {
-            const diferencaDano = ataqueRecebido - clashTotal;
-            reducaoRes = Math.floor(diferencaDano * percAtaqueRecebido);
+            reducaoRes = Math.floor(danoRestante * percAtaqueRecebido);
             resRestante = Math.max(0, resAtual - reducaoRes);
 
-            if (diferencaDano > resAtual) {
-                danoHp = diferencaDano - resAtual;
+            if (danoRestante > resBaseAntesGolpe) {
+                danoHp = danoRestante - resBaseAntesGolpe;
                 hpRestante = Math.max(0, hpAtual - danoHp);
             }
 
@@ -288,11 +339,18 @@ function executarDefClash(ctx) {
         ? `> HP: Intacto`
         : `> HP: ${hpAtual} - ${danoHp} = ${hpRestante}`;
 
-    const legendaClash = `*${skillNomeFormatado}*\n\n` +
-                         `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
-                         `${textoResumoClash}\n\n` +
-                         `${linhaResClash}\n` +
-                         `${linhaHpClash}`;
+    let legendaClash = `*${skillNomeFormatado}*\n\n` +
+                       `> Atk: ${partesClash.join(' + ')} = ${clashTotal}\n\n` +
+                       `${textoResumoClash}\n\n` +
+                       `${linhaResClash}\n` +
+                       `${linhaHpClash}`;
+
+    if (degradacoesRestantes.length) {
+        const blocoDegClash = recalcularDegradacoesNaDefesa(jogadorArena, degradacoesRestantes, danoRestante);
+        if (blocoDegClash) {
+            legendaClash += `\n\n${blocoDegClash}`;
+        }
+    }
 
     return { ok: true, tipo: acao.tipo, skill, legenda: legendaClash, checarDerrota: true };
 }

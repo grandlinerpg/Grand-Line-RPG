@@ -625,7 +625,7 @@ async function handleComboCommands(sock, m, text, from) {
             await handleCombatesCommands(sock, m, '!prox', from);
         } else {
             await sock.sendMessage(from, {
-                text: '✅ Ação válida e salva! Envie *!prox* quando quiser encerrar o turno e enviar o combo.'
+                text: '✅ Ação válida e salva!'
             }, { quoted: m });
         }
 

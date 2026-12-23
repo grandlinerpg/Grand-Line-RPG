@@ -1,4 +1,8 @@
 const {
+    obterEfeitosSkill,
+    buscarEfeitoNoBanco,
+    obterDadosMaestriaEfeito,
+    efeitoExigePassarRes,
     obterDuracaoSkillMaestria,
     obterMaiorDuracaoEfeitosSkill,
     aplicarEFormatarEfeitosSkill
@@ -161,12 +165,40 @@ function executarSupEquip(ctx) {
     const duracaoEfeito = obterMaiorDuracaoEfeitosSkill(skill, bancoEfeitos, levelSkillJogador, duracaoSkill);
     const duracaoAtivaSup = duracaoSkill >= 1 ? duracaoSkill : duracaoEfeito;
 
+    const temEfeitoPassarRes = categoriaSkill === 'suplementar' && obterEfeitosSkill(skill).some(item => {
+        const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
+        const dadosMaestria = obterDadosMaestriaEfeito(dadosEfeito, levelSkillJogador);
+        return efeitoExigePassarRes(dadosEfeito, dadosMaestria);
+    });
+
+    const powSkill = temEfeitoPassarRes ? obterAtributoBaseSkill(skill, 'atk', levelSkillJogador) : 0;
+    const powTotal = powSkill + forAtual;
+    const resAlvoSup = Number(oponenteArena.res) || 0;
+    const passouResSup = temEfeitoPassarRes ? (powTotal > resAlvoSup) : true;
+
     let legendaSup = `*${skillNomeFormatado}*`;
+    if (temEfeitoPassarRes) {
+        legendaSup += `\n\n> Pow: ${powSkill} + ${forAtual} (For) = ${powTotal}`;
+    }
     if (descricaoSup) {
         legendaSup += `\n\n${descricaoSup}`;
     }
 
-    if (duracaoAtivaSup >= 1) {
+    const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
+    const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(
+        skill,
+        bancoEfeitos,
+        alvoEfeitosSup,
+        turnoAtual,
+        categoriaSkill === 'suplementar',
+        0,
+        null,
+        levelSkillJogador,
+        duracaoSkill,
+        passouResSup
+    );
+
+    if (duracaoAtivaSup >= 1 && (!temEfeitoPassarRes || passouResSup || blocoEfeitosSup)) {
         const listaSup = garantirListaSuportes(jogadorArena);
         const idxExistente = listaSup.findIndex(
             s => s && (s.id === skillId || normalizar(s.nome) === normalizar(skill.nome))
@@ -185,22 +217,9 @@ function executarSupEquip(ctx) {
         }
     }
 
-    const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
-    const blocoEfeitosSup = aplicarEFormatarEfeitosSkill(
-        skill,
-        bancoEfeitos,
-        alvoEfeitosSup,
-        turnoAtual,
-        categoriaSkill === 'suplementar',
-        0,
-        null,
-        levelSkillJogador,
-        duracaoSkill
-    );
-
     if (blocoEfeitosSup) {
         legendaSup += `\n\n${blocoEfeitosSup}`;
-    } else if (duracaoSkill >= 1) {
+    } else if (duracaoSkill >= 1 && (!temEfeitoPassarRes || passouResSup)) {
         legendaSup += `\n\n> Turno 1/${duracaoSkill}`;
     }
 

@@ -3,21 +3,6 @@ function limparId(jid) {
     return String(jid).split('@')[0].split(':')[0].trim();
 }
 
-function encontrarParticipante(participants, jids) {
-    const lista = (Array.isArray(jids) ? jids : [jids])
-        .map(limparId)
-        .filter(Boolean);
-
-    if (!lista.length) return null;
-
-    return participants.find((p) => {
-        const ids = [p.id, p.phoneNumber, p.lid]
-            .map(limparId)
-            .filter(Boolean);
-        return ids.some((id) => lista.includes(id));
-    }) || null;
-}
-
 async function handleAdmCommands(sock, m, text, from) {
     if (text !== '!adm' && !text.startsWith('!adm ')) return false;
 
@@ -27,32 +12,6 @@ async function handleAdmCommands(sock, m, text, from) {
     }
 
     try {
-        const metadata = await sock.groupMetadata(from);
-        const participants = metadata.participants || [];
-
-        // Verifica se quem digitou já é ADM do grupo
-        const autor = encontrarParticipante(participants, [
-            m.key.participant,
-            m.key.participantPn,
-            m.key.participantAlt
-        ]);
-
-        if (!autor || !autor.admin) {
-            await sock.sendMessage(from, { text: '❌ Apenas administradores do grupo podem usar este comando.' }, { quoted: m });
-            return true;
-        }
-
-        // Verifica se o bot é ADM do grupo
-        const bot = encontrarParticipante(participants, [
-            sock.user?.id,
-            sock.user?.lid
-        ]);
-
-        if (!bot || !bot.admin) {
-            await sock.sendMessage(from, { text: '❌ Eu preciso ser administrador do grupo para dar ADM a alguém.' }, { quoted: m });
-            return true;
-        }
-
         // Pega o jogador marcado (@Jogador) ou a pessoa da mensagem respondida
         const contextInfo =
             m.message?.extendedTextMessage?.contextInfo ||
@@ -71,32 +30,20 @@ async function handleAdmCommands(sock, m, text, from) {
             return true;
         }
 
-        const alvo = encontrarParticipante(participants, alvoJid);
+        await sock.groupParticipantsUpdate(from, [alvoJid], 'promote');
 
-        if (!alvo) {
-            await sock.sendMessage(from, { text: '❌ Não encontrei esse jogador no grupo.' }, { quoted: m });
-            return true;
-        }
-
-        if (alvo.admin) {
-            await sock.sendMessage(from, { text: 'ℹ️ Esse jogador já é administrador do grupo.' }, { quoted: m });
-            return true;
-        }
-
-        await sock.groupParticipantsUpdate(from, [alvo.id], 'promote');
-
-        const tagAlvo = limparId(alvo.id);
+        const tagAlvo = limparId(alvoJid);
         await sock.sendMessage(
             from,
             {
                 text: `👑 @${tagAlvo} agora é administrador do grupo!`,
-                mentions: [alvo.id]
+                mentions: [alvoJid]
             },
             { quoted: m }
         );
     } catch (err) {
         console.error('[ADM] Erro ao promover participante:', err);
-        await sock.sendMessage(from, { text: '❌ Erro ao dar ADM. Verifique se eu sou administrador do grupo.' }, { quoted: m });
+        await sock.sendMessage(from, { text: '❌ Erro ao dar ADM. Verifique se o bot é administrador do grupo.' }, { quoted: m });
     }
 
     return true;

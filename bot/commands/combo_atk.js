@@ -130,6 +130,8 @@ function executarAtk(ctx) {
     arenaAtiva.ataquePendenteAlvo = oponenteArena.uid;
     arenaAtiva.ataquePendentePropriedades = propsEfetivasSkill;
     arenaAtiva.ataquePendentePerc = percAtk;
+    arenaAtiva.ataquePendenteSorte = sorte;
+    arenaAtiva.ataquePendenteAcerto = acertoTotal;
     delete arenaAtiva.ataquePendenteDegradacoes;
     delete arenaAtiva.ataquePendenteEfeitos;
     delete arenaAtiva.ataquePendenteResDescontada;

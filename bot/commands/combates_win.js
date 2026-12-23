@@ -58,7 +58,7 @@ async function processarComandoWin(sock, m, from, deps) {
         await sock.sendMessage(from, { text: msgWinAmistoso });
 
         limparTimersBatalha(bat);
-        await resetarArenaAguardando(from, bat);
+        await resetarArenaAguardando(from, bat, sock);
         return true;
     }
 
@@ -74,7 +74,7 @@ async function processarComandoWin(sock, m, from, deps) {
         await sock.sendMessage(from, { text: msgWin });
 
         limparTimersBatalha(bat);
-        await resetarArenaAguardando(from, bat);
+        await resetarArenaAguardando(from, bat, sock);
         return true;
     }
 
@@ -130,7 +130,7 @@ async function processarComandoWin(sock, m, from, deps) {
         await sock.sendMessage(from, { text: msgWinColiseu });
 
         limparTimersBatalha(bat);
-        await resetarArenaAguardando(from, bat);
+        await resetarArenaAguardando(from, bat, sock);
         return true;
     }
 
@@ -199,7 +199,7 @@ async function processarComandoWin(sock, m, from, deps) {
     await sock.sendMessage(from, { text: msgWin });
 
     limparTimersBatalha(bat);
-    await resetarArenaAguardando(from, bat);
+    await resetarArenaAguardando(from, bat, sock);
     return true;
 }
 

@@ -20,6 +20,8 @@ function prepararContraAcao(arenaAtiva, jogadorArena, percSkill, valorDefesaOuCl
         delete arenaAtiva.ataquePendenteAlvo;
         delete arenaAtiva.ataquePendentePropriedades;
         delete arenaAtiva.ataquePendentePerc;
+        delete arenaAtiva.ataquePendenteSorte;
+        delete arenaAtiva.ataquePendenteAcerto;
         delete arenaAtiva.ataquePendenteDegradacoes;
         delete arenaAtiva.ataquePendenteEfeitos;
         delete arenaAtiva.ataquePendenteResDescontada;
@@ -119,6 +121,7 @@ function executarDefClash(ctx) {
 
     const ehDef = acao.tipo === 'def';
     const ehClash = acao.tipo === 'clash';
+    const ehEsquiva = ehDef && normalizar(skill.nome) === 'esquiva';
 
     if (ehDef && categoriaSkill !== 'defensivo') {
         errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é do tipo *Defensivo*!`);
@@ -165,6 +168,22 @@ function executarDefClash(ctx) {
         errosAcao.push(`⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.`);
     }
 
+    if (ehEsquiva && temAtaqueRecebido) {
+        const sorteAtaque = Number(arenaAtiva.ataquePendenteSorte);
+        const acertoAtaque = Number(arenaAtiva.ataquePendenteAcerto);
+        const limiteErroAtaque = Math.max(1, 100 - acertoAtaque);
+        const dentroMargemEsquiva = Number.isFinite(sorteAtaque) &&
+            Number.isFinite(acertoAtaque) &&
+            (sorteAtaque - limiteErroAtaque) <= 5;
+
+        if (!dentroMargemEsquiva) {
+            const detalheMargem = Number.isFinite(sorteAtaque) && Number.isFinite(acertoAtaque)
+                ? ` (Sorte: ${sorteAtaque}, máximo para esquivar: ${limiteErroAtaque + 5})`
+                : '';
+            errosAcao.push(`⚠️ Não é possível usar *${skill.nome}* neste ataque! A margem de erro ultrapassou 5 pontos${detalheMargem}.`);
+        }
+    }
+
     const atributoEquip = ehDef ? 'def' : 'atk';
     const equipRes = resolverEquipamentoSkill(skill, jogadorArena, atributoEquip);
     if (!equipRes.valido) {
@@ -206,6 +225,24 @@ function executarDefClash(ctx) {
     // PROCESSAMENTO DE DEFESA (!def)
     // ─────────────────────────────────────────────
     if (ehDef) {
+        if (ehEsquiva) {
+            prepararContraAcao(arenaAtiva, jogadorArena, percSkill, Infinity, normalizar);
+
+            arenaAtiva.acoesTurno[chaveTurnoJogador].def = true;
+            jogadorArena.cooldowns[nomeChaveCd] = cooldownBaseSkill + 1;
+            jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
+            registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
+
+            const descricaoEsquiva = String(skill.description || skill.descricao || '').trim();
+            let legendaEsquiva = `*${skillNomeFormatado}*`;
+            if (descricaoEsquiva) {
+                legendaEsquiva += `\n\n${descricaoEsquiva}`;
+            }
+            legendaEsquiva += `\n\n> Res: Intacto\n> HP: Intacto`;
+
+            return { ok: true, tipo: acao.tipo, skill, legenda: legendaEsquiva, checarDerrota: true };
+        }
+
         const defSkill = obterAtributoBaseSkill(skill, 'def', levelSkillJogador);
         const metadeFor = Math.floor(forAtual * 0.5);
         const defTotal = defSkill + equipRes.soma + metadeFor;

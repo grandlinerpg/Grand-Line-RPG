@@ -88,6 +88,7 @@ module.exports = {
 };
 
 // IMPORTAÇÃO DOS MÓDULOS DE COMANDOS
+const { handleAdmCommands } = require('./commands/adm');
 const { handleInfoCommands } = require('./commands/info');
 const { handleEfeitosCommands } = require('./commands/efeitos');
 const { handleInventarioCommands } = require('./commands/inventario');
@@ -109,6 +110,7 @@ const { handleRotaCommands, dispararRotaNoGrupo } = require('./commands/rotaMari
 
 // ORDEM DE ENCAMINHAMENTO DOS COMANDOS (a mesma de sempre: o primeiro que responder true encerra)
 const HANDLERS = [
+    handleAdmCommands,
     handleLevelCommands,
     handleQuizCommands,
     handleTesouroCommands,

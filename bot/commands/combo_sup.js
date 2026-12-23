@@ -29,6 +29,7 @@ function executarSupEquip(ctx) {
     } = ctx;
 
     const {
+        ATRIBUTOS_RANK,
         normalizar,
         obterCustoEssencia,
         obterAtributoBaseSkill,
@@ -165,7 +166,8 @@ function executarSupEquip(ctx) {
     const duracaoEfeito = obterMaiorDuracaoEfeitosSkill(skill, bancoEfeitos, levelSkillJogador, duracaoSkill);
     const duracaoAtivaSup = duracaoSkill >= 1 ? duracaoSkill : duracaoEfeito;
 
-    const temEfeitoPassarRes = categoriaSkill === 'suplementar' && obterEfeitosSkill(skill).some(item => {
+    const ehSuplementar = categoriaSkill === 'suplementar';
+    const temEfeitoPassarRes = ehSuplementar && obterEfeitosSkill(skill).some(item => {
         const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
         const dadosMaestria = obterDadosMaestriaEfeito(dadosEfeito, levelSkillJogador);
         return efeitoExigePassarRes(dadosEfeito, dadosMaestria);
@@ -176,12 +178,48 @@ function executarSupEquip(ctx) {
     const resAlvoSup = Number(oponenteArena.res) || 0;
     const passouResSup = temEfeitoPassarRes ? (powTotal > resAlvoSup) : true;
 
-    let legendaSup = `*${skillNomeFormatado}*`;
+    let textoAcertoSup = '';
+    let sorteSup = 0;
+    let acertouSup = true;
+
+    if (ehSuplementar) {
+        const dexAtual = Number(jogadorArena.dex) || 0;
+        const agiAlvo = Number(oponenteArena.agi) || 0;
+        const acertoBase = Math.max(0, Number(ATRIBUTOS_RANK[skillRank]?.precisao) || 0);
+        const diffAcerto = dexAtual - agiAlvo;
+        const acertoTotal = Math.min(100, Math.max(0, acertoBase + diffAcerto));
+        const sinalAcerto = diffAcerto < 0 ? '-' : '+';
+        textoAcertoSup = `${acertoBase} ${sinalAcerto} ${Math.abs(diffAcerto)} = ${acertoTotal}%`;
+
+        sorteSup = Math.floor(Math.random() * 100) + 1;
+        acertouSup = sorteSup === 1 ? false : (sorteSup === 100 ? true : sorteSup > (100 - acertoTotal));
+    }
+
+    const cabecalhoSup = [];
     if (temEfeitoPassarRes) {
-        legendaSup += `\n\n> Pow: ${powSkill} + ${forAtual} (For) = ${powTotal}`;
+        cabecalhoSup.push(`> Pow: ${powSkill} + ${forAtual} (For) = ${powTotal}`);
+    }
+    if (ehSuplementar) {
+        cabecalhoSup.push(`> Acerto: ${textoAcertoSup}`);
+    }
+
+    if (ehSuplementar && !acertouSup) {
+        const legendaErroSup = `*${skillNomeFormatado}*\n\n` +
+                               `${cabecalhoSup.join('\n')}\n\n` +
+                               `A habilidade errou o adversário e não aplicou efeitos.\n\n` +
+                               `> Sorte: ${sorteSup}`;
+        return { ok: true, tipo: acao.tipo, skill, legenda: legendaErroSup, checarDerrota: true };
+    }
+
+    let legendaSup = `*${skillNomeFormatado}*`;
+    if (cabecalhoSup.length) {
+        legendaSup += `\n\n${cabecalhoSup.join('\n')}`;
     }
     if (descricaoSup) {
         legendaSup += `\n\n${descricaoSup}`;
+    }
+    if (ehSuplementar) {
+        legendaSup += `\n\n> Sorte: ${sorteSup}`;
     }
 
     const alvoEfeitosSup = categoriaSkill === 'suporte' ? jogadorArena : oponenteArena;
@@ -190,7 +228,7 @@ function executarSupEquip(ctx) {
         bancoEfeitos,
         alvoEfeitosSup,
         turnoAtual,
-        categoriaSkill === 'suplementar',
+        ehSuplementar,
         0,
         null,
         levelSkillJogador,

@@ -1,4 +1,33 @@
-const { reverterDegradacoesAtaque, reverterEfeitosAtaque, recalcularDegradacoesNaDefesa } = require('./combo_efeitos');
+const {
+    parseValorAtributo,
+    obterEfeitosSkill,
+    buscarEfeitoNoBanco,
+    obterDadosMaestriaEfeito,
+    reverterDegradacoesAtaque,
+    reverterEfeitosAtaque,
+    recalcularDegradacoesNaDefesa
+} = require('./combo_efeitos');
+
+function obterMargemEsquivaSkill(skill, bancoEfeitos, levelSkill, ehEsquiva) {
+    const listaEfeitos = obterEfeitosSkill(skill);
+    let maiorMargem = 0;
+
+    for (const item of listaEfeitos) {
+        const dadosEfeito = buscarEfeitoNoBanco(bancoEfeitos, item);
+        const dadosMaestria = obterDadosMaestriaEfeito(dadosEfeito, levelSkill);
+        const dodgingRaw = (dadosMaestria && dadosMaestria.dodging !== undefined && dadosMaestria.dodging !== null && dadosMaestria.dodging !== '')
+            ? dadosMaestria.dodging
+            : dadosEfeito?.dodging;
+        const valor = parseValorAtributo(dodgingRaw);
+        if (Number.isFinite(valor) && valor > 0) {
+            const margem = valor < 1 ? Math.round(valor * 100) : valor;
+            if (margem > maiorMargem) maiorMargem = margem;
+        }
+    }
+
+    if (maiorMargem > 0) return maiorMargem;
+    return ehEsquiva ? 5 : 0;
+}
 
 function prepararContraAcao(arenaAtiva, jogadorArena, percSkill, valorDefesaOuClash, normalizar) {
     let ataqueRecebido = 0;
@@ -93,6 +122,7 @@ function executarDefClash(ctx) {
     const {
         arenaAtiva,
         bancoHabilidades,
+        bancoEfeitos,
         acao,
         skill,
         categoriaSkill,
@@ -122,9 +152,11 @@ function executarDefClash(ctx) {
     const ehDef = acao.tipo === 'def';
     const ehClash = acao.tipo === 'clash';
     const ehEsquiva = ehDef && normalizar(skill.nome) === 'esquiva';
+    const ehMobilidade = ehDef && categoriaSkill === 'mobilidade';
+    const ehEscape = ehEsquiva || ehMobilidade;
 
-    if (ehDef && categoriaSkill !== 'defensivo') {
-        errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é do tipo *Defensivo*!`);
+    if (ehDef && categoriaSkill !== 'defensivo' && categoriaSkill !== 'mobilidade') {
+        errosAcao.push(`❌ A habilidade "*${skill.nome}*" não é do tipo *Defensivo* ou *Mobilidade*!`);
     }
 
     if (ehClash && categoriaSkill !== 'ofensivo') {
@@ -168,19 +200,25 @@ function executarDefClash(ctx) {
         errosAcao.push(`⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.`);
     }
 
-    if (ehEsquiva && temAtaqueRecebido) {
-        const sorteAtaque = Number(arenaAtiva.ataquePendenteSorte);
-        const acertoAtaque = Number(arenaAtiva.ataquePendenteAcerto);
-        const limiteErroAtaque = Math.max(1, 100 - acertoAtaque);
-        const dentroMargemEsquiva = Number.isFinite(sorteAtaque) &&
-            Number.isFinite(acertoAtaque) &&
-            (sorteAtaque - limiteErroAtaque) <= 5;
+    if (ehEscape && temAtaqueRecebido) {
+        const margemEsquiva = obterMargemEsquivaSkill(skill, bancoEfeitos, levelSkillJogador, ehEsquiva);
+        if (margemEsquiva <= 0) {
+            errosAcao.push(`❌ A habilidade "*${skill.nome}*" não possui um efeito de esquiva (*dodging*) configurado!`);
+        } else {
+            const sorteAtaque = Number(arenaAtiva.ataquePendenteSorte);
+            const acertoAtaque = Number(arenaAtiva.ataquePendenteAcerto);
+            const limiteErroAtaque = Math.min(99, Math.max(1, 100 - acertoAtaque));
+            const dentroMargemEsquiva = Number.isFinite(sorteAtaque) &&
+                Number.isFinite(acertoAtaque) &&
+                (sorteAtaque - limiteErroAtaque) <= margemEsquiva;
 
-        if (!dentroMargemEsquiva) {
-            const detalheMargem = Number.isFinite(sorteAtaque) && Number.isFinite(acertoAtaque)
-                ? ` (Sorte: ${sorteAtaque}, máximo para esquivar: ${limiteErroAtaque + 5})`
-                : '';
-            errosAcao.push(`⚠️ Não é possível usar *${skill.nome}* neste ataque! A margem de erro ultrapassou 5 pontos${detalheMargem}.`);
+            if (!dentroMargemEsquiva) {
+                const limiteMaximo = Math.min(100, limiteErroAtaque + margemEsquiva);
+                const detalheMargem = Number.isFinite(sorteAtaque) && Number.isFinite(acertoAtaque)
+                    ? ` (Sorte: ${sorteAtaque}, máximo para esquivar: ${limiteMaximo})`
+                    : '';
+                errosAcao.push(`⚠️ Não é possível usar *${skill.nome}* neste ataque! A margem de ${margemEsquiva}% foi ultrapassada${detalheMargem}.`);
+            }
         }
     }
 
@@ -222,10 +260,10 @@ function executarDefClash(ctx) {
     const percSkill = obterPercentualResPorPropriedades(propsEfetivasSkill);
 
     // ─────────────────────────────────────────────
-    // PROCESSAMENTO DE DEFESA (!def)
+    // PROCESSAMENTO DE DEFESA / MOBILIDADE (!def)
     // ─────────────────────────────────────────────
     if (ehDef) {
-        if (ehEsquiva) {
+        if (ehEscape) {
             prepararContraAcao(arenaAtiva, jogadorArena, percSkill, Infinity, normalizar);
 
             arenaAtiva.acoesTurno[chaveTurnoJogador].def = true;
@@ -233,14 +271,14 @@ function executarDefClash(ctx) {
             jogadorArena.sta = Math.max(0, Number(jogadorArena.sta) - stmConsumo);
             registrarGastoStmNoTurno(jogadorArena, skill.nome, stmConsumo);
 
-            const descricaoEsquiva = String(skill.description || skill.descricao || '').trim();
-            let legendaEsquiva = `*${skillNomeFormatado}*`;
-            if (descricaoEsquiva) {
-                legendaEsquiva += `\n\n${descricaoEsquiva}`;
+            const descricaoEscape = String(skill.description || skill.descricao || '').trim();
+            let legendaEscape = `*${skillNomeFormatado}*`;
+            if (descricaoEscape) {
+                legendaEscape += `\n\n${descricaoEscape}`;
             }
-            legendaEsquiva += `\n\n> Res: Intacto\n> HP: Intacto`;
+            legendaEscape += `\n\n> Res: Intacto\n> HP: Intacto`;
 
-            return { ok: true, tipo: acao.tipo, skill, legenda: legendaEsquiva, checarDerrota: true };
+            return { ok: true, tipo: acao.tipo, skill, legenda: legendaEscape, checarDerrota: true };
         }
 
         const defSkill = obterAtributoBaseSkill(skill, 'def', levelSkillJogador);

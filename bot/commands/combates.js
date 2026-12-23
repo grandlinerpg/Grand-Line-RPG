@@ -18,10 +18,95 @@ const ORDEM_ATRIBUTOS_PASSIVA = ['str', 'res', 'dex', 'agi', 'sta', 'hp'];
 const ATRIBUTOS_REVERTIVEIS_EFEITO = ['str', 'res', 'dex', 'agi'];
 
 const batalhas = {};
+let ultimoSock = null;
 
 function limparId(id) {
     if (!id) return '';
     return String(id).split('@')[0].split(':')[0].replace(/\D/g, '').trim();
+}
+
+function encontrarParticipanteGrupo(participants, jogador) {
+    if (!Array.isArray(participants) || !jogador) return null;
+
+    const candidatos = [jogador.jidGrupo, jogador.lid, jogador.numero]
+        .map(limparId)
+        .filter(Boolean);
+
+    if (!candidatos.length) return null;
+
+    return participants.find((p) => {
+        const idsParticipante = [p.id, p.phoneNumber, p.lid]
+            .map(limparId)
+            .filter(Boolean);
+        return idsParticipante.some((id) => candidatos.includes(id));
+    }) || null;
+}
+
+async function promoverJogadoresCombate(sock, grupoJid, bat) {
+    const socketAtivo = sock || bat?.sock || ultimoSock;
+    if (!socketAtivo || !grupoJid || !String(grupoJid).endsWith('@g.us') || !bat) return;
+    if (bat.admsPromovidos) return;
+
+    const promovidos = Array.isArray(bat.admsTemporarios) ? [...bat.admsTemporarios] : [];
+
+    try {
+        const metadata = await socketAtivo.groupMetadata(grupoJid);
+        const participants = metadata.participants || [];
+
+        for (const jogador of [bat.p1, bat.p2]) {
+            const participante = encontrarParticipanteGrupo(participants, jogador);
+            if (!participante || participante.admin) continue;
+
+            try {
+                await socketAtivo.groupParticipantsUpdate(grupoJid, [participante.id], 'promote');
+                if (!promovidos.includes(participante.id)) {
+                    promovidos.push(participante.id);
+                }
+            } catch (err) {
+                console.error(`[Combate ADM] Erro ao promover ${jogador?.nome || participante.id}:`, err.message);
+            }
+        }
+
+        bat.admsTemporarios = promovidos;
+        bat.admsPromovidos = true;
+    } catch (err) {
+        console.error('[Combate ADM] Erro ao buscar participantes para dar ADM:', err.message);
+    }
+}
+
+async function removerAdmJogadoresCombate(sock, grupoJid, bat) {
+    const socketAtivo = sock || bat?.sock || batalhas[grupoJid]?.sock || ultimoSock;
+    if (!socketAtivo || !grupoJid || !String(grupoJid).endsWith('@g.us') || !bat) return;
+
+    const rawLista = bat.admsTemporarios;
+    const listaTemporarios = Array.isArray(rawLista)
+        ? rawLista
+        : (rawLista && typeof rawLista === 'object' ? Object.values(rawLista) : []);
+
+    if (!listaTemporarios.length) return;
+
+    try {
+        const metadata = await socketAtivo.groupMetadata(grupoJid);
+        const participants = metadata.participants || [];
+
+        for (const alvoId of listaTemporarios) {
+            const alvoLimpo = limparId(alvoId);
+            const participante = participants.find((p) => {
+                const ids = [p.id, p.phoneNumber, p.lid].map(limparId).filter(Boolean);
+                return p.id === alvoId || (alvoLimpo && ids.includes(alvoLimpo));
+            });
+
+            if (!participante || participante.admin !== 'admin') continue;
+
+            try {
+                await socketAtivo.groupParticipantsUpdate(grupoJid, [participante.id], 'demote');
+            } catch (err) {
+                console.error(`[Combate ADM] Erro ao remover ADM de ${participante.id}:`, err.message);
+            }
+        }
+    } catch (err) {
+        console.error('[Combate ADM] Erro ao buscar participantes para remover ADM:', err.message);
+    }
 }
 
 function normalizarTexto(str) {
@@ -545,6 +630,7 @@ async function enviarEquipamentosAtivosJogador(sock, from, arenaPlayer, turnoAtu
 }
 
 function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
+    if (sock) ultimoSock = sock;
     limparTimersBatalha(batalhas[grupoJid]);
 
     const essenciasIniciais = calcularEssencias(1);
@@ -552,11 +638,13 @@ function iniciarEstruturaBatalha(grupoJid, p1, p2, tipo = 'PVP', sock = null) {
     const novaBatalha = {
         grupoJid,
         tipo,
-        p1: { lid: p1.lid, numero: p1.numero, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], cardsComboPendentes: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
-        p2: { lid: p2.lid, numero: p2.numero, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], cardsComboPendentes: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
+        p1: { lid: p1.lid, numero: p1.numero, jidGrupo: p1.jidGrupo || null, nome: p1.nome, uid: p1.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], cardsComboPendentes: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
+        p2: { lid: p2.lid, numero: p2.numero, jidGrupo: p2.jidGrupo || null, nome: p2.nome, uid: p2.uid, cooldowns: {}, essencias: essenciasIniciais, gastosStmTurno: [], cardsComboPendentes: [], equipamentosAtivos: [], suportesAtivos: [], efeitosAtivos: [] },
         fase: 'apresentacao',
         jogadorVez: 1,
         turnoAtual: 1,
+        admsTemporarios: [],
+        admsPromovidos: false,
         sock
     };
 
@@ -577,7 +665,13 @@ async function comecarCombateDeFato(grupoJid, sock) {
     if (bat.timerApresentacao) clearTimeout(bat.timerApresentacao);
     bat.timerApresentacao = null;
 
-    const socketParaEnviar = sock || bat.sock;
+    const socketParaEnviar = sock || bat.sock || ultimoSock;
+    if (socketParaEnviar) ultimoSock = socketParaEnviar;
+
+    // Garante ADM caso o combate tenha sido criado sem passar por iniciarCombateAposAceitar
+    if (!bat.admsPromovidos) {
+        await promoverJogadoresCombate(socketParaEnviar, grupoJid, bat);
+    }
 
     let playersData = {};
     let bancoHabilidades = {};
@@ -684,7 +778,7 @@ function iniciarTimerTurnoMaximo(grupoJid, sock) {
     bat.timerTurno = setTimeout(async () => {
         const b = batalhas[grupoJid];
         if (b && b.fase === 'em_combate') {
-            const socketParaEnviar = sock || b.sock;
+            const socketParaEnviar = sock || b.sock || ultimoSock;
             const perdedor = b.jogadorVez === 1 ? b.p1 : b.p2;
             const vencedor = b.jogadorVez === 1 ? b.p2 : b.p1;
 
@@ -695,7 +789,7 @@ function iniciarTimerTurnoMaximo(grupoJid, sock) {
             }
 
             limparTimersBatalha(b);
-            await resetarArenaAguardando(grupoJid, b);
+            await resetarArenaAguardando(grupoJid, b, socketParaEnviar);
         }
     }, 15 * 60 * 1000);
 }
@@ -768,7 +862,9 @@ async function salvarArenaAtiva(grupoJid, dadosBatalha) {
     }
 }
 
-async function resetarArenaAguardando(grupoJid, batAtual) {
+async function resetarArenaAguardando(grupoJid, batAtual, sock = null) {
+    await removerAdmJogadoresCombate(sock, grupoJid, batAtual);
+
     const indexArena = GRUPOS_ARENA.indexOf(grupoJid) + 1;
     const arenaReset = {
         numeroArena: batAtual?.numeroArena || (indexArena > 0 ? indexArena : 1),
@@ -777,7 +873,9 @@ async function resetarArenaAguardando(grupoJid, batAtual) {
         grupoJid: grupoJid,
         jogadorVez: 1,
         tipo: "PVP",
-        turnoAtual: 0
+        turnoAtual: 0,
+        admsTemporarios: [],
+        admsPromovidos: false
     };
     await salvarArenaAtiva(grupoJid, arenaReset);
 }
@@ -842,12 +940,14 @@ async function enviarCardApresentacaoArena(sock, from, playerInfo, arenaPlayer) 
 }
 
 async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
+    if (sock) ultimoSock = sock;
     const arenaAtiva = await obterArenaAtiva(from);
 
     const essenciasIniciais = calcularEssencias(1);
     const p1 = { 
         lid: desafio.desafianteLid || desafio.p1Lid, 
         numero: desafio.desafianteNum || desafio.p1Num, 
+        jidGrupo: desafio.desafianteJidGrupo || null,
         nome: desafio.desafianteNome || desafio.p1Nome,
         uid: desafio.desafianteUid || desafio.p1Uid,
         cooldowns: {},
@@ -861,6 +961,7 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
     const p2 = { 
         lid: desafio.desafiadoLid || desafio.p2Lid, 
         numero: desafio.desafiadoNum || desafio.p2Num, 
+        jidGrupo: desafio.desafiadoJidGrupo || null,
         nome: desafio.desafiadoNome || desafio.p2Nome,
         uid: desafio.desafiadoUid || desafio.p2Uid,
         cooldowns: {},
@@ -885,6 +986,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
         nomeArena: nomeArena
     };
 
+    // Dá ADM aos jogadores já no início do combate (antes do texto inicial)
+    await promoverJogadoresCombate(sock, from, dadosBatalha);
     await salvarArenaAtiva(from, dadosBatalha);
 
     const msgInicio = tipo === 'COLISEU'
@@ -899,6 +1002,8 @@ async function iniciarCombateAposAceitar(sock, from, desafio, tipo = 'PVP') {
 }
 
 async function handleCombatesCommands(sock, m, text, from) {
+    if (sock) ultimoSock = sock;
+
     if (text.startsWith('!amistoso')) {
         const mentionedJid = m.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
         if (!mentionedJid) {
@@ -935,10 +1040,12 @@ async function handleCombatesCommands(sock, m, text, from) {
         const desafio = {
             desafianteLid: p1Data?.number?.LID || senderId,
             desafianteNum: p1Data?.number?.n || senderLimpo,
+            desafianteJidGrupo: m.key.participant || senderId,
             desafianteNome: p1Data?.character?.charName || p1Data?.nome || m.pushName || senderLimpo,
             desafianteUid: uid1 || null,
             desafiadoLid: p2Data?.number?.LID || mentionedJid,
             desafiadoNum: p2Data?.number?.n || targetLimpo,
+            desafiadoJidGrupo: mentionedJid,
             desafiadoNome: p2Data?.character?.charName || p2Data?.nome || targetLimpo,
             desafiadoUid: uid2 || null
         };
@@ -1098,7 +1205,7 @@ async function handleCombatesCommands(sock, m, text, from) {
         await axios.delete(`${FIREBASE_URL}/desafios_coliseu/${desafioKey2}.json`).catch(() => {});
 
         limparTimersBatalha(bat);
-        await resetarArenaAguardando(from, bat);
+        await resetarArenaAguardando(from, bat, sock);
         await sock.sendMessage(from, { text: '🏳️ *Combate encerrado com sucesso!* ' }, { quoted: m });
         return true;
     }

@@ -203,7 +203,7 @@ function executarDefClash(ctx) {
     if (ehEscape && temAtaqueRecebido) {
         const margemEsquiva = obterMargemEsquivaSkill(skill, bancoEfeitos, levelSkillJogador, ehEsquiva);
         if (margemEsquiva <= 0) {
-            errosAcao.push(`❌ A habilidade "*${skill.nome}*" não possui um efeito de esquiva (*dodging*) configurado!`);
+            errosAcao.push(`❌ A habilidade "*${skill.nome}*" não possui um efeito de escape configurado!`);
         } else {
             const sorteAtaque = Number(arenaAtiva.ataquePendenteSorte);
             const acertoAtaque = Number(arenaAtiva.ataquePendenteAcerto);

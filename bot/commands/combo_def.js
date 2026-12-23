@@ -235,7 +235,7 @@ function executarDefClash(ctx) {
         const temPropriedadeIgual = propsEfetivasSkill.some(p => propsAtaque.includes(p));
 
         if (propsAtaque.length > 0 && !temPropriedadeIgual) {
-            errosAcao.push(`⚠️ A habilidade *${skill.nome}* não possui nenhuma propriedade em comum com o ataque recebido para realizar o *!clash*!`);
+            errosAcao.push(`⚠️ A habilidade *${skill.nome}* não possui nenhuma propriedade em comum com o ataque recebido para realizar o *Counter-Clash*!`);
         }
     }
 

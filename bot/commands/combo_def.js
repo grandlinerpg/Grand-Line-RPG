@@ -197,7 +197,7 @@ function executarDefClash(ctx) {
 
     if (!temAtaqueRecebido) {
         const acaoNome = ehDef ? 'Defesa' : 'Clash';
-        errosAcao.push(`⚠️ Você não recebeu nenhum ataque para poder usar o *!${acaoNome.toLowerCase()}*! Não é permitido prepará-lo antecipadamente.`);
+        errosAcao.push(`⚠️ Você não recebeu nenhum ataque para poder usar uma defesa!`);
     }
 
     if (ehEscape && temAtaqueRecebido) {

@@ -177,7 +177,7 @@ function montarDetalhe(item, efeitosDb, base) {
     const efeitos = listarIdsEfeitos(skill)
         .map(id => efeitosDb?.[id])
         .filter(Boolean);
-    const temPassarRes = efeitos.some(ef => ef.passarRes === true);
+    const temPassarRes = efeitos.some(ef => ef.passarRes === true || ef.passarFor === true);
     const { atributos, consumidos } = calcularAtributos(skill, base, temPassarRes);
 
     let texto = `*${String(skill.nome).toUpperCase()}*\n\n`;
@@ -190,8 +190,10 @@ function montarDetalhe(item, efeitosDb, base) {
     if (skill.rank && temValor(rankBase.nome)) {
         texto += `\n\n> ${String(rankBase.nome).toUpperCase()}\n`;
     }
-    if (atributos.length) texto += `> ${atributos.join(' | ')} `;
-    if (consumidos.length) texto += `${consumidos.join(' | ')}\n\n`;
+    const linhaAtributos = [];
+    if (atributos.length) linhaAtributos.push(atributos.join(' | '));
+    if (consumidos.length) linhaAtributos.push(consumidos.join(' | '));
+    if (linhaAtributos.length) texto += `> ${linhaAtributos.join(' ')}\n\n`;
     if (temValor(skill.categoria)) texto += `* *Categoria:* ${skill.categoria}\n`;
     if (temValor(skill.alvos)) texto += `* *Alvos:* ${skill.alvos}\n`;
     if (temValor(skill.alcance)) texto += `* *Alcance:* ${skill.alcance}\n`;

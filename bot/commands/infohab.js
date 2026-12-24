@@ -194,10 +194,20 @@ function montarDetalhe(item, efeitosDb, base) {
     if (atributos.length) linhaAtributos.push(atributos.join(' | '));
     if (consumidos.length) linhaAtributos.push(consumidos.join(' | '));
     if (linhaAtributos.length) texto += `> ${linhaAtributos.join(' | ')}\n\n`;
+    let cooldownValor;
+    if (skill.categoria === 'Passiva') {
+        cooldownValor = null;
+    } else if (skill.categoria === 'Equipamento') {
+        cooldownValor = skill.cooldown || '';
+    } else {
+        const cooldownBase = rankBase.cooldown ?? '-';
+        cooldownValor = temValor(skill.cooldown) ? skill.cooldown : cooldownBase;
+    }
+    if (temValor(cooldownValor)) texto += `* *Cooldown:* ${cooldownValor}\n`;
     if (temValor(skill.categoria)) texto += `* *Categoria:* ${skill.categoria}\n`;
-    if (temValor(skill.alvos)) texto += `* *Alvos:* ${skill.alvos}\n`;
-    if (temValor(skill.alcance)) texto += `* *Alcance:* ${skill.alcance}\n`;
     if (temValor(skill.propriedade)) texto += `* *Propriedade:* ${skill.propriedade}\n`;
+    if (temValor(skill.alcance)) texto += `* *Alcance:* ${skill.alcance}\n`;
+    if (temValor(skill.alvos)) texto += `* *Alvos:* ${skill.alvos}\n`;
     // Precisão: valor próprio; no padrão, ofensivas e suplementares usam a base do rank
     let precisao = temValor(skill.precisao) ? skill.precisao : undefined;
     if (precisao === undefined && (skill.categoria === 'Ofensivo' || skill.categoria === 'Suplementar')) {

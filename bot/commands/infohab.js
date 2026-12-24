@@ -148,17 +148,17 @@ function calcularAtributos(skill, base, temPassarRes = false) {
     const valor = (campo) => (temValor(attrs[campo]) ? attrs[campo] : rankBase[campo]);
 
     const atributos = [];
-    if (skill.categoria === 'Ofensivo' && temValor(valor('atk'))) atributos.push(`ATK ${formatarNumero(valor('atk'))}`);
-    if (skill.categoria === 'Defensivo' && temValor(valor('def'))) atributos.push(`DEF ${formatarNumero(valor('def'))}`);
+    if (skill.categoria === 'Ofensivo' && temValor(valor('atk'))) atributos.push(`ATK: ${formatarNumero(valor('atk'))}`);
+    if (skill.categoria === 'Defensivo' && temValor(valor('def'))) atributos.push(`DEF: ${formatarNumero(valor('def'))}`);
     const powValor = temValor(attrs.pow)
         ? attrs.pow
         : (skill.categoria === 'Suplementar' && temPassarRes
             ? (temValor(rankBase.atk) ? rankBase.atk : rankBase.maestria?.[1])
             : null);
-    if (temValor(powValor)) atributos.push(`POW ${formatarNumero(powValor)}`);
+    if (temValor(powValor)) atributos.push(`POW: ${formatarNumero(powValor)}`);
 
     const consumidos = [];
-    if (temValor(valor('stm'))) consumidos.push(`STM ${formatarNumero(valor('stm'))}`);
+    if (temValor(valor('stm'))) consumidos.push(`STM: ${formatarNumero(valor('stm'))}`);
 
     return { atributos, consumidos };
 }
@@ -193,7 +193,7 @@ function montarDetalhe(item, efeitosDb, base) {
     const linhaAtributos = [];
     if (atributos.length) linhaAtributos.push(atributos.join(' | '));
     if (consumidos.length) linhaAtributos.push(consumidos.join(' | '));
-    if (linhaAtributos.length) texto += `> ${linhaAtributos.join(' ')}\n\n`;
+    if (linhaAtributos.length) texto += `> ${linhaAtributos.join(' | ')}\n\n`;
     if (temValor(skill.categoria)) texto += `* *Categoria:* ${skill.categoria}\n`;
     if (temValor(skill.alvos)) texto += `* *Alvos:* ${skill.alvos}\n`;
     if (temValor(skill.alcance)) texto += `* *Alcance:* ${skill.alcance}\n`;

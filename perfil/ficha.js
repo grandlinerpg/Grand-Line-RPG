@@ -133,7 +133,7 @@ async function carregarEfeitos(skill){
         if(snap.exists()){
             const efeito = snap.val();
 
-            if(efeito.passarRes === true){
+            if(efeito.passarRes === true || efeito.passarFor === true){
                 temPassarRes = true;
             }
 
@@ -340,7 +340,7 @@ window.abrirFicha = async function(
     }
     atualizarAtributo("atributo-def", "ficha-def", defFinal);
 
-    // POW: manual ou igual ATK/DEF (com maestria) para Suplementar com efeito passarRes: true
+    // POW: manual ou igual ATK/DEF (com maestria) para Suplementar com efeito passarRes: true ou passarFor: true
     const temPowManual = skill.atributos?.pow !== "" && skill.atributos?.pow !== undefined && skill.atributos?.pow !== null;
     let powFinal = temPowManual ? skill.atributos.pow : null;
     if(suplementarComPow){

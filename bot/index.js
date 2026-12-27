@@ -35,6 +35,7 @@ const GRUPOS_PERMITIDOS = [
 
 const DEBUG_GRUPOS = process.env.DEBUG_GRUPOS === '1';
 const IDADE_MAX_MSG_MS = 3 * 60 * 1000;
+const MAX_TENTATIVAS_RECONEXAO = 5;
 
 // ESTADO DO PAINEL WEB
 const painelBot = { status: 'close', pairingCode: null, logs: [] };
@@ -121,15 +122,48 @@ process.on('uncaughtException', (err) => {
     console.error('[Processo] uncaughtException:', err?.message || err);
 });
 
-// CONTROLE DE PAREAMENTO E CONEXÃO
+// CONTROLE DE PAREAMENTO E RECONEXÃO
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let pairingRequested = false;
 let permitirPareamento = false;
 let cronsAgendados = false;
 let sockAtual = null;
+let reconnectTimer = null;
+let tentativasReconexao = 0;
+let conflitosSeguidos = 0;
+let ultimoConflito = 0;
+
+function cancelarReconexao() {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+}
+
+function proximoDelayBackoff() {
+    tentativasReconexao++;
+    return Math.min(5000 * Math.pow(2, Math.min(tentativasReconexao - 1, 4)), 60000);
+}
+
+function agendarReconexao(ms) {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectToWhatsApp(false).catch((err) => {
+            logPainel('[Conexão] Falha ao reconectar: ' + (err?.message || err));
+            if (tentativasReconexao < MAX_TENTATIVAS_RECONEXAO) {
+                agendarReconexao(proximoDelayBackoff());
+            } else {
+                painelBot.status = 'close';
+                logPainel('[Conexão] Limite de tentativas atingido. Reconexão automática pausada.');
+            }
+        });
+    }, ms);
+}
 
 process.on('SIGTERM', () => {
     console.log('[Processo] SIGTERM recebido. Encerrando...');
+    cancelarReconexao();
     try {
         if (sockAtual) { sockAtual.ev.removeAllListeners(); sockAtual.end(undefined); }
     } catch (_) {}
@@ -360,6 +394,7 @@ async function processarMensagem(sock, m) {
 
 // INICIALIZAÇÃO DO BOT WHATSAPP
 async function connectToWhatsApp(comPareamento = false) {
+    cancelarReconexao();
     if (sockAtual) {
         try { sockAtual.ev.removeAllListeners(); sockAtual.end(undefined); } catch (_) {}
         sockAtual = null;
@@ -429,29 +464,71 @@ async function connectToWhatsApp(comPareamento = false) {
             pairingRequested = false;
             const err = lastDisconnect?.error;
             const statusCode = err?.output?.statusCode;
+            const errMsg = String(err?.message || err?.output?.payload?.message || '').toLowerCase();
+            const isConflict = statusCode === DisconnectReason.connectionReplaced ||
+                               errMsg.includes('conflict') ||
+                               errMsg.includes('replaced');
+
             try { sock.ev.removeAllListeners(); } catch (_) {}
             if (sockAtual === sock) sockAtual = null;
 
-            // Único caso que precisa reiniciar o socket é logo após digitar o código de pareamento
+            // 1. Reinício normal logo após parear
             if (statusCode === DisconnectReason.restartRequired) {
-                logPainel('[Conexão] Finalizando pareamento (restartRequired)...');
-                connectToWhatsApp(false).catch((e) => logPainel('[Erro] ' + e.message));
+                logPainel('[Conexão] Reinício solicitado pelo WhatsApp (restartRequired)...');
+                agendarReconexao(1500);
                 return;
             }
 
-            painelBot.status = 'close';
             painelBot.pairingCode = null;
             permitirPareamento = false;
 
-            if (statusCode === DisconnectReason.loggedOut) {
-                logPainel('[Conexão] Desconectado (loggedOut). Limpando sessão...');
+            // 2. Sessão perdida/invalidada: limpa e PARA (não spamma o WhatsApp)
+            const sessaoPerdida = statusCode === DisconnectReason.loggedOut ||
+                                  statusCode === DisconnectReason.badSession ||
+                                  statusCode === DisconnectReason.multideviceMismatch ||
+                                  statusCode === 403;
+
+            if (sessaoPerdida || !sock.authState.creds?.registered) {
+                painelBot.status = 'close';
+                cancelarReconexao();
+                logPainel(`[Conexão] Sessão encerrada (código ${statusCode ?? 'desconhecido'}). Limpando sessão e pausando reconexão.`);
                 await clearFirebaseAuthSession();
-            } else {
-                logPainel(`[Conexão] Bot desconectado (código ${statusCode ?? 'desconhecido'}). Use o painel para reconectar.`);
+                return;
             }
+
+            // 3. Limite de tentativas atingido: para para evitar bloqueio temporário
+            if (tentativasReconexao >= MAX_TENTATIVAS_RECONEXAO) {
+                painelBot.status = 'close';
+                cancelarReconexao();
+                logPainel(`[Conexão] ${MAX_TENTATIVAS_RECONEXAO} falhas seguidas. Reconexão automática pausada. Use o painel para reconectar.`);
+                return;
+            }
+
+            // 4. Conflito de sessão (outra instância conectada): espera mais tempo
+            if (isConflict) {
+                const agora = Date.now();
+                if (agora - ultimoConflito > 5 * 60 * 1000) conflitosSeguidos = 0;
+                ultimoConflito = agora;
+                conflitosSeguidos++;
+                tentativasReconexao++;
+                const esperaConflito = Math.min(25000 * Math.pow(2, conflitosSeguidos - 1), 120000);
+                painelBot.status = 'connecting';
+                logPainel(`[Conexão] Conflito de sessão. Tentativa ${tentativasReconexao}/${MAX_TENTATIVAS_RECONEXAO} em ${Math.round(esperaConflito / 1000)}s...`);
+                agendarReconexao(esperaConflito);
+                return;
+            }
+
+            // 5. Queda temporária de rede/servidor: reconecta com backoff
+            const espera = proximoDelayBackoff();
+            painelBot.status = 'connecting';
+            logPainel(`[Conexão] Queda (código ${statusCode ?? 'desconhecido'}). Tentativa ${tentativasReconexao}/${MAX_TENTATIVAS_RECONEXAO} em ${Math.round(espera / 1000)}s...`);
+            agendarReconexao(espera);
+
         } else if (connection === 'open') {
             pairingRequested = false;
             permitirPareamento = false;
+            tentativasReconexao = 0;
+            conflitosSeguidos = 0;
             painelBot.status = 'open';
             painelBot.pairingCode = null;
             logPainel('✅ [WhatsApp] Bot conectado!');
@@ -528,8 +605,10 @@ app.post('/api/bot/parear', authPainel, async (req, res) => {
         return res.status(400).json({ erro: 'Salve o número do bot antes de gerar o código.' });
     }
     logPainel(`[Painel] Nova conexão solicitada para ${NUMERO_BOT}...`);
+    cancelarReconexao();
     await clearFirebaseAuthSession();
     pairingRequested = false;
+    tentativasReconexao = 0;
     painelBot.pairingCode = null;
     connectToWhatsApp(true).catch((e) => logPainel('[Erro] ' + e.message));
     res.json({ ok: true, mensagem: 'Gerando código! Aguarde alguns segundos...' });
@@ -537,17 +616,21 @@ app.post('/api/bot/parear', authPainel, async (req, res) => {
 
 app.post('/api/bot/reconectar', authPainel, (req, res) => {
     logPainel('[Painel] Reconexão manual solicitada...');
+    cancelarReconexao();
     pairingRequested = false;
+    tentativasReconexao = 0;
     connectToWhatsApp(false).catch((e) => logPainel('[Erro] ' + e.message));
     res.json({ ok: true, mensagem: 'Tentando reconectar com a sessão salva...' });
 });
 
 app.post('/api/bot/limpar', authPainel, async (req, res) => {
     logPainel('[Painel] Limpando sessão no Firebase...');
+    cancelarReconexao();
     try { if (sockAtual) { sockAtual.ev.removeAllListeners(); sockAtual.end(undefined); sockAtual = null; } } catch (_) {}
     await clearFirebaseAuthSession();
     pairingRequested = false;
     permitirPareamento = false;
+    tentativasReconexao = 0;
     painelBot.pairingCode = null;
     painelBot.status = 'close';
     res.json({ ok: true, mensagem: 'Sessão limpa! Clique em Nova Conexão quando quiser parear.' });
@@ -563,7 +646,7 @@ app.listen(PORT, () => {
     }
 });
 
-// Ao iniciar, só conecta se já existir sessão registrada no Firebase (sem gerar código sozinho)
+// Ao iniciar, só conecta se já existir sessão registrada no Firebase
 connectToWhatsApp(false).catch((err) => {
     logPainel('[Conexão] Falha na inicialização: ' + (err?.message || err));
 });

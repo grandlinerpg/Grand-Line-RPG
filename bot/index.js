@@ -88,6 +88,7 @@ module.exports = {
 };
 
 // IMPORTAÇÃO DOS MÓDULOS DE COMANDOS
+const { handleDownloadCommands } = require('./commands/download');
 const { handleAdmCommands } = require('./commands/adm');
 const { handleInfoCommands } = require('./commands/info');
 const { handleEfeitosCommands } = require('./commands/efeitos');
@@ -129,7 +130,8 @@ const HANDLERS = [
     handleInventarioCommands,
     handleAtividadesInfoCommands,
     handleComboCommands,
-    handleCardCommands
+    handleCardCommands,
+    handleDownloadCommands
 ].filter((fn) => typeof fn === 'function');
 
 // PROTEÇÃO CONTRA QUEDAS POR ERROS NÃO TRATADOS (evita o processo morrer e derrubar a conexão)

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Painel do Bot — Grand Line RPG</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Inter',sans-serif;background:radial-gradient(circle at top,#1a1f2c,#0b0d13);color:#e8eaf0;min-height:100vh;padding:20px;display:flex;justify-content:center}
+.wrap{width:100%;max-width:540px;display:flex;flex-direction:column;gap:14px}
+h1{font-family:'Cinzel',serif;color:#f6d365;text-align:center;font-size:1.5rem;letter-spacing:1px}
+.card{background:rgba(255,255,255,0.05);border:1px solid rgba(246,211,101,0.22);border-radius:14px;padding:16px;backdrop-filter:blur(10px);display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;align-items:center}
+.between{justify-content:space-between}
+label{font-size:.78rem;color:#aab2c5;text-transform:uppercase;letter-spacing:.5px}
+input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(0,0,0,0.35);color:#fff;font-size:.95rem;outline:none}
+input:focus{border-color:#f6d365}
+button{padding:10px 14px;border-radius:8px;border:none;font-weight:600;cursor:pointer;font-size:.9rem;transition:.15s}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.btn-gold{background:linear-gradient(135deg,#f6d365,#fda085);color:#111}
+.btn-blue{background:#2563eb;color:#fff}
+.btn-red{background:#dc2626;color:#fff}
+.btn-dark{background:rgba(255,255,255,0.1);color:#fff;border:1px solid rgba(255,255,255,0.15)}
+.badge{padding:5px 10px;border-radius:20px;font-size:.78rem;font-weight:700;text-transform:uppercase}
+.st-open{background:rgba(34,197,94,0.2);color:#4ade80;border:1px solid #22c55e}
+.st-wait{background:rgba(246,211,101,0.2);color:#f6d365;border:1px solid #f6d365}
+.st-off{background:rgba(239,68,68,0.2);color:#f87171;border:1px solid #ef4444}
+.code-box{background:rgba(0,0,0,0.5);border:1px dashed #f6d365;border-radius:10px;padding:16px;text-align:center}
+.code-val{font-family:monospace;font-size:1.9rem;letter-spacing:4px;color:#f6d365;font-weight:700;margin:6px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.logs{background:#07090d;border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:10px;font-family:monospace;font-size:.76rem;color:#94a3b8;max-height:170px;overflow-y:auto;line-height:1.45}
+.msg{font-size:.82rem;text-align:center;min-height:18px;color:#f6d365}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Painel do Bot — Grand Line</h1>
+
+  <div class="card">
+    <div class="row between">
+      <span style="font-weight:600">Status da Conexão</span>
+      <span id="statusBadge" class="badge st-off">Desconectado</span>
+    </div>
+    <div class="code-box" id="codeArea" style="display:none">
+      <div style="font-size:.78rem;color:#aab2c5">CÓDIGO DE PAREAMENTO</div>
+      <div class="code-val" id="pairingCode">---- ----</div>
+      <button class="btn-gold" onclick="copiarCodigo()">Copiar Código</button>
+    </div>
+    <div class="msg" id="feedback"></div>
+  </div>
+
+  <div class="card">
+    <label>Número do Bot (DDI + DDD + Número, só números)</label>
+    <div class="row">
+      <input id="inpNumero" placeholder="5511918448331" inputmode="numeric">
+      <button class="btn-gold" onclick="salvarNumero()">Salvar</button>
+    </div>
+    <div class="grid" style="margin-top:4px">
+      <button class="btn-blue" onclick="acao('parear')">Nova Conexão / Código</button>
+      <button class="btn-dark" onclick="acao('reconectar')">Reconectar Bot</button>
+    </div>
+    <button class="btn-red" onclick="limparConexao()">Limpar Sessão (Deslogar e Resetar)</button>
+  </div>
+
+  <div class="card">
+    <label>Configuração de Acesso (Salvo neste navegador)</label>
+    <input id="inpUrl" placeholder="https://seu-bot.onrender.com">
+    <div class="row">
+      <input id="inpSenha" type="password" placeholder="Senha Admin do Bot">
+      <button class="btn-dark" onclick="salvarConfig()">Conectar</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row between">
+      <label>Logs Recentes da Conexão</label>
+      <button class="btn-dark" style="padding:4px 8px;font-size:.75rem" onclick="atualizarStatus()">Atualizar</button>
+    </div>
+    <div class="logs" id="logsBox">Aguardando

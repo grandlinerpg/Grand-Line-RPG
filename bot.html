@@ -78,4 +78,96 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <label>Logs Recentes da Conexão</label>
       <button class="btn-dark" style="padding:4px 8px;font-size:.75rem" onclick="atualizarStatus()">Atualizar</button>
     </div>
-    <div class="logs" id="logsBox">Aguardando
+    <div class="logs" id="logsBox">Aguardando conexão com a Render...</div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+$('inpUrl').value = localStorage.getItem('gl_bot_url') || '';
+$('inpSenha').value = localStorage.getItem('gl_bot_pass') || '';
+
+function aviso(txt) { $('feedback').textContent = txt; }
+
+function salvarConfig() {
+  localStorage.setItem('gl_bot_url', $('inpUrl').value.trim().replace(/\/+$/, ''));
+  localStorage.setItem('gl_bot_pass', $('inpSenha').value.trim());
+  aviso('Configuração salva! Buscando status...');
+  atualizarStatus();
+}
+
+async function api(path, method = 'GET', body = null) {
+  const url = localStorage.getItem('gl_bot_url');
+  const pass = localStorage.getItem('gl_bot_pass');
+  if (!url || !pass) throw new Error('Preencha a URL da Render e a Senha Admin.');
+  const res = await fetch(url + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-admin-key': pass },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.erro || `Erro HTTP ${res.status}`);
+  return data;
+}
+
+async function atualizarStatus() {
+  try {
+    const d = await api('/api/bot/status');
+    const b = $('statusBadge');
+    if (d.status === 'open') { b.className = 'badge st-open'; b.textContent = 'Online'; }
+    else if (d.status === 'connecting' || d.status === 'pairing') { b.className = 'badge st-wait'; b.textContent = d.status === 'pairing' ? 'Aguardando Código' : 'Conectando...'; }
+    else { b.className = 'badge st-off'; b.textContent = 'Desconectado'; }
+
+    if (d.numero && document.activeElement !== $('inpNumero')) $('inpNumero').value = d.numero;
+
+    if (d.pairingCode && d.status !== 'open') {
+      $('codeArea').style.display = 'block';
+      $('pairingCode').textContent = d.pairingCode;
+    } else {
+      $('codeArea').style.display = 'none';
+    }
+
+    $('logsBox').innerHTML = (d.logs || []).map(l => `<div>${l}</div>`).join('') || 'Sem logs ainda.';
+  } catch (e) {
+    $('statusBadge').className = 'badge st-off';
+    $('statusBadge').textContent = 'Sem resposta';
+    $('logsBox').textContent = e.message;
+  }
+}
+
+async function salvarNumero() {
+  const numero = $('inpNumero').value.replace(/\D/g, '');
+  if (numero.length < 10) return aviso('Digite um número válido com DDI e DDD.');
+  try {
+    aviso('Salvando número...');
+    const d = await api('/api/bot/numero', 'POST', { numero });
+    aviso(d.mensagem || 'Número salvo!');
+    atualizarStatus();
+  } catch (e) { aviso(e.message); }
+}
+
+async function acao(rota) {
+  try {
+    aviso('Enviando comando...');
+    const d = await api(`/api/bot/${rota}`, 'POST');
+    aviso(d.mensagem || 'Comando executado!');
+    setTimeout(atualizarStatus, 1500);
+  } catch (e) { aviso(e.message); }
+}
+
+async function limparConexao() {
+  if (!confirm('Isso vai desconectar o bot e apagar a sessão atual no Firebase. Continuar?')) return;
+  await acao('limpar');
+}
+
+function copiarCodigo() {
+  const c = $('pairingCode').textContent;
+  navigator.clipboard.writeText(c);
+  aviso('Código copiado: ' + c);
+}
+
+atualizarStatus();
+setInterval(atualizarStatus, 3500);
+</script>
+</body>
+</html>

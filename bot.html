@@ -64,7 +64,7 @@ button:active{transform:scale(.98)}
   </div>
 
   <div class="card">
-    <label>Configuração de Acesso (Salvo neste navegador)</label>
+    <label>Configuração de Acesso (Salvo para todos ADMs)</label>
     <input id="inpUrl" placeholder="https://seu-bot.onrender.com">
     <div class="row">
       <input id="inpSenha" type="password" placeholder="Senha Admin (padrão: grandline123)">
@@ -82,26 +82,57 @@ button:active{transform:scale(.98)}
 </div>
 
 <script>
+const FB_ACESSO = "https://grand-line-rpg-dcda9-default-rtdb.firebaseio.com/bot_config/acesso.json";
 const $ = (id) => document.getElementById(id);
-$('inpUrl').value = localStorage.getItem('gl_bot_url') || '';
-$('inpSenha').value = localStorage.getItem('gl_bot_pass') || '';
+let botUrl = localStorage.getItem('gl_bot_url') || '';
+let botPass = localStorage.getItem('gl_bot_pass') || '';
+
+$('inpUrl').value = botUrl;
+$('inpSenha').value = botPass;
 
 function aviso(txt) { $('feedback').textContent = txt; }
 
-function salvarConfig() {
-  localStorage.setItem('gl_bot_url', $('inpUrl').value.trim().replace(/\/+$/, ''));
-  localStorage.setItem('gl_bot_pass', $('inpSenha').value.trim());
-  aviso('Configuração salva! Buscando status...');
+async function carregarConfigFirebase() {
+  try {
+    const res = await fetch(FB_ACESSO);
+    const d = await res.json();
+    if (d && d.url) {
+      botUrl = String(d.url).trim().replace(/\/+$/, '');
+      localStorage.setItem('gl_bot_url', botUrl);
+      if (document.activeElement !== $('inpUrl')) $('inpUrl').value = botUrl;
+    }
+    if (d && d.pass) {
+      botPass = String(d.pass).trim();
+      localStorage.setItem('gl_bot_pass', botPass);
+      if (document.activeElement !== $('inpSenha')) $('inpSenha').value = botPass;
+    }
+  } catch (_) {}
+}
+
+async function salvarConfig() {
+  botUrl = $('inpUrl').value.trim().replace(/\/+$/, '');
+  botPass = $('inpSenha').value.trim();
+  localStorage.setItem('gl_bot_url', botUrl);
+  localStorage.setItem('gl_bot_pass', botPass);
+  aviso('Salvando configuração...');
+  try {
+    await fetch(FB_ACESSO, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: botUrl, pass: botPass })
+    });
+    aviso('Configuração salva para todos! Buscando status...');
+  } catch (_) {
+    aviso('Salvo localmente! Buscando status...');
+  }
   atualizarStatus();
 }
 
 async function api(path, method = 'GET', body = null) {
-  const url = localStorage.getItem('gl_bot_url');
-  const pass = localStorage.getItem('gl_bot_pass');
-  if (!url || !pass) throw new Error('Preencha a URL da Render e a Senha Admin.');
-  const res = await fetch(url + path, {
+  if (!botUrl || !botPass) throw new Error('Preencha a URL da Render e a Senha Admin.');
+  const res = await fetch(botUrl + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'x-admin-key': pass },
+    headers: { 'Content-Type': 'application/json', 'x-admin-key': botPass },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
   const data = await res.json().catch(() => ({}));
@@ -165,8 +196,11 @@ function copiarCodigo() {
   aviso('Código copiado: ' + c);
 }
 
-atualizarStatus();
-setInterval(atualizarStatus, 3500);
+(async () => {
+  await carregarConfigFirebase();
+  atualizarStatus();
+  setInterval(atualizarStatus, 3500);
+})();
 </script>
 </body>
 </html>

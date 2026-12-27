@@ -64,7 +64,7 @@ button:active{transform:scale(.98)}
   </div>
 
   <div class="card">
-    <label>Configuração de Acesso (Salvo para todos ADMs)</label>
+    <label>Configuração de Acesso</label>
     <input id="inpUrl" placeholder="https://seu-bot.onrender.com">
     <div class="row">
       <input id="inpSenha" type="password" placeholder="Senha Admin (padrão: grandline123)">
@@ -145,7 +145,7 @@ async function atualizarStatus() {
     const d = await api('/api/bot/status');
     const b = $('statusBadge');
     if (d.status === 'open') { b.className = 'badge st-open'; b.textContent = 'Online'; }
-    else if (d.status === 'connecting' || d.status === 'pairing') { b.className = 'badge st-wait'; b.textContent = d.status === 'pairing' ? 'Aguardando Código' : 'Conectando...'; }
+    else if (d.status === 'connecting' || d.status === 'pairing') { b.className = 'badge st-wait'; b.textContent = d.status === 'pairing' ? 'Carregando' : 'Conectando...'; }
     else { b.className = 'badge st-off'; b.textContent = 'Desconectado'; }
 
     if (d.numero && document.activeElement !== $('inpNumero')) $('inpNumero').value = d.numero;

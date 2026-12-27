@@ -483,10 +483,7 @@ async function connectToWhatsApp(comPareamento = false) {
             permitirPareamento = false;
 
             // 2. Sessão perdida/invalidada: limpa e PARA (não spamma o WhatsApp)
-            const sessaoPerdida = statusCode === DisconnectReason.loggedOut ||
-                                  statusCode === DisconnectReason.badSession ||
-                                  statusCode === DisconnectReason.multideviceMismatch ||
-                                  statusCode === 403;
+            const sessaoPerdida = statusCode === DisconnectReason.loggedOut;
 
             if (sessaoPerdida || !sock.authState.creds?.registered) {
                 painelBot.status = 'close';

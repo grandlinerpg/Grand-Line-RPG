@@ -482,7 +482,7 @@ async function connectToWhatsApp(comPareamento = false) {
             painelBot.pairingCode = null;
             permitirPareamento = false;
 
-            // 2. Sessão perdida/invalidada: limpa e PARA (não spamma o WhatsApp)
+            // 2. Sessão deslogada: limpa e PARA (não spamma o WhatsApp)
             const sessaoPerdida = statusCode === DisconnectReason.loggedOut;
 
             if (sessaoPerdida || !sock.authState.creds?.registered) {
@@ -515,7 +515,7 @@ async function connectToWhatsApp(comPareamento = false) {
                 return;
             }
 
-            // 5. Queda temporária de rede/servidor: reconecta com backoff
+            // 5. Queda temporária de rede/servidor (inclui código 500): reconecta com backoff
             const espera = proximoDelayBackoff();
             painelBot.status = 'connecting';
             logPainel(`[Conexão] Queda (código ${statusCode ?? 'desconhecido'}). Tentativa ${tentativasReconexao}/${MAX_TENTATIVAS_RECONEXAO} em ${Math.round(espera / 1000)}s...`);

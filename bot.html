@@ -18,7 +18,6 @@ input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid rgba(255,2
 input:focus{border-color:#f6d365}
 button{padding:10px 14px;border-radius:8px;border:none;font-weight:600;cursor:pointer;font-size:.9rem;transition:.15s}
 button:active{transform:scale(.98)}
-button:disabled{opacity:.5;cursor:not-allowed}
 .btn-gold{background:linear-gradient(135deg,#f6d365,#fda085);color:#111}
 .btn-blue{background:#2563eb;color:#fff}
 .btn-red{background:#dc2626;color:#fff}
@@ -68,7 +67,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <label>Configuração de Acesso (Salvo neste navegador)</label>
     <input id="inpUrl" placeholder="https://seu-bot.onrender.com">
     <div class="row">
-      <input id="inpSenha" type="password" placeholder="Senha Admin do Bot">
+      <input id="inpSenha" type="password" placeholder="Senha Admin (padrão: grandline123)">
       <button class="btn-dark" onclick="salvarConfig()">Conectar</button>
     </div>
   </div>

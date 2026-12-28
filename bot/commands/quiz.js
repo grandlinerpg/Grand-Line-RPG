@@ -68,7 +68,7 @@ async function enviarProximaPergunta(chatJid, sock) {
     }
 
     await sock.sendMessage(chatJid, {
-        text: `❓ *PERGUNTA (${indice + 1}/${perguntas.length}):*\n\n${q.pergunta || q.titulo}${textoOpcoes}\n\n⏳ *Tempo:* 30 segundos para responder!`
+        text: `❓ *PERGUNTA (${indice + 1}/${perguntas.length}):*\n\n${q.pergunta || q.titulo}${textoOpcoes}`
     });
 
     limparTimer(chatJid);

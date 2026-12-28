@@ -408,7 +408,7 @@
 
   .title-center {
     flex: 0 0 auto;
-    font-size: min(2.1dvh, 4.5vw);
+    font-size: min(2.2dvh, 4.7vw);
     line-height: 1.2;
     margin: 0.2dvh 0;
     gap: 1.5dvh;

@@ -180,6 +180,14 @@
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
 }
 
+.label-forca {
+  font-family: 'Cinzel', serif;
+  font-size: 0.65rem;
+  letter-spacing: 1.5px;
+  color: #e6c667;
+  font-weight: 700;
+}
+
 .grupo-forca {
   display: flex;
   flex-direction: column;

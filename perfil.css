@@ -1,38 +1,71 @@
 /* =========================
+   BASE (PC & MOBILE TELA CHEIA)
+========================= */
+html {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+#navbar-container {
+  flex: 0 0 auto;
+}
+
+/* =========================
    CONTAINER
 ========================= */
 .profile-container {
-  min-height: 100vh;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 40px 20px;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 /* CARD */
 .profile-card {
   width: 100%;
-  max-width: 780px;
-  background: linear-gradient(160deg, rgba(16, 18, 24, 0.88), rgba(8, 10, 14, 0.94));
+  flex: 1 1 0;
+  min-height: 0;
+  box-sizing: border-box;
+  background: linear-gradient(160deg, rgba(16, 18, 24, 0.90), rgba(8, 10, 14, 0.95));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border-radius: 16px;
-  padding: 30px 30px 20px;
-  border: 1px solid rgba(246, 211, 101, 0.28);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: none;
+  border-radius: 0;
+  padding: 2.2dvh 2.5vw;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 1.5dvh;
+  overflow: hidden;
 }
 
 /* =========================
    TITULO
 ========================= */
 .title-center {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 15px;
-  margin: 12px 0;
+  gap: 1.5vw;
+  margin: 0.4dvh 0;
   font-family: 'Cinzel', serif;
-  font-size: 20px;
+  font-size: min(2.4dvh, 2vw);
   font-weight: 600;
   letter-spacing: 2px;
   color: #f6d365;
@@ -44,7 +77,7 @@
 .title-center::after {
   content: "";
   flex: 1;
-  max-width: 220px;
+  max-width: 28%;
   height: 1px;
   background: linear-gradient(to right, transparent, rgba(246, 211, 101, 0.75));
 }
@@ -57,34 +90,57 @@
    HEADER PERSONAGEM
 ========================= */
 .profile-header {
+  flex: 3.4 1 0;
+  min-height: 0;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 2.2vw;
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
   border: 1px solid rgba(246, 211, 101, 0.18);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  padding: 15px;
+  padding: 2dvh 2.5vw;
   border-radius: 12px;
   position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
 /* IMAGEM */
+.char-image {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
 .char-image img {
-  width: 135px;
-  height: 135px;
+  height: 100%;
+  width: auto;
+  max-height: 100%;
+  aspect-ratio: 1 / 1;
   border-radius: 12px;
   border: 2px solid #f6d365;
   box-shadow: 0 0 14px rgba(246, 211, 101, 0.25), 0 4px 12px rgba(0, 0, 0, 0.65);
   object-fit: cover;
+  box-sizing: border-box;
+  display: block;
 }
 
 /* INFO */
 .char-info {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: center;
+  gap: 1dvh;
   font-family: 'Cinzel', serif;
+  font-size: min(2.4dvh, 1.8vw);
   color: #e6c667;
+  line-height: 1.3;
+}
+
+.char-info p {
+  margin: 0;
 }
 
 .char-info b {
@@ -102,11 +158,12 @@
 ========================= */
 .level-badge {
   position: absolute;
-  right: 20px;
+  right: 2.5vw;
   top: 50%;
   transform: translateY(-50%);
-  width: 85px;
-  height: 85px;
+  height: 68%;
+  width: auto;
+  aspect-ratio: 1 / 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -123,7 +180,7 @@
   position: absolute;
   font-family: 'Cinzel', serif;
   font-weight: 700;
-  font-size: 22px;
+  font-size: min(4dvh, 3vw);
   color: #ffe89e;
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 8px rgba(246, 211, 101, 0.4);
 }
@@ -132,21 +189,28 @@
    SALDO + EXP
 ========================= */
 .top-stats {
+  flex: 1.2 1 0;
+  min-height: 0;
   display: flex;
-  gap: 10px;
-  margin: 12px 0;
+  gap: 1.5vw;
+  margin: 0;
 }
 
 .stat-box {
   flex: 1;
+  display: block;
+  align-content: center;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
   border: 1px solid rgba(246, 211, 101, 0.2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  padding: 12px;
+  padding: 0 1.5vw;
   border-radius: 10px;
   text-align: center;
   font-family: 'Cinzel', serif;
+  font-size: min(2.3dvh, 1.7vw);
   color: #f6d365;
+  box-sizing: border-box;
+  overflow: hidden;
   transition: border-color 0.2s ease, background 0.2s ease;
 }
 
@@ -163,20 +227,29 @@
    INFORMAÇÕES
 ========================= */
 .profile-grid {
+  flex: 2.2 1 0;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 20px 0;
+  grid-auto-rows: 1fr;
+  gap: 1.2dvh 1.5vw;
+  margin: 0;
 }
 
 .profile-grid div {
+  display: block;
+  align-content: center;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(246, 211, 101, 0.14);
-  border-left: 2px solid rgba(246, 211, 101, 0.55);
-  padding: 10px 12px;
+  border-left: 3px solid rgba(246, 211, 101, 0.55);
+  padding: 0 1.8vw;
   border-radius: 10px;
   color: #e6c667;
   font-family: 'Cinzel', serif;
+  font-size: min(2.2dvh, 1.6vw);
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .profile-grid b {
@@ -193,19 +266,21 @@
    ATRIBUTOS
 ========================= */
 .stats {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 15px 0;
+  gap: 1dvh 1.5vw;
+  margin: 0;
 }
 
 .stats div {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(246, 211, 101, 0.14);
-  padding: 12px;
+  padding: 1.2dvh 1.5vw;
   border-radius: 10px;
   color: #f6d365;
   font-family: 'Cinzel', serif;
+  font-size: min(2dvh, 1.5vw);
 }
 
 /* =========================
@@ -215,9 +290,8 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 15px;
+  gap: 1.5dvh;
+  margin-top: 0;
 }
 
 .image-button {
@@ -225,11 +299,14 @@
   border: none;
   background: none;
   cursor: pointer;
+  display: flex;
+  justify-content: center;
+  align-items: center;
   transition: transform 0.25s ease, filter 0.25s ease;
 }
 
 .image-button:hover {
-  transform: scale(1.12);
+  transform: scale(1.1);
   filter: drop-shadow(0 0 8px rgba(246, 211, 101, 0.45));
 }
 
@@ -239,8 +316,7 @@
 
 .image-button img {
   display: block;
-  width: 80px;
-  height: auto;
+  object-fit: contain;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6));
 }
 
@@ -250,107 +326,60 @@
 @media (min-width: 701px) {
   .profile-card {
     position: relative;
-    padding-right: 95px;
+    padding-right: 11vw;
   }
 
   .profile-buttons {
     position: absolute;
-    right: 15px;
+    right: 2vw;
     top: 50%;
     transform: translateY(-50%);
+    height: 75%;
+    width: 7.5vw;
     flex-direction: column;
-    gap: 20px;
+    justify-content: space-evenly;
+    gap: 1.5dvh;
     margin-top: 0;
   }
 
+  .image-button {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+  }
+
   .image-button img {
-    width: 70px;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
   }
 }
 
 /* =========================
-   MOBILE
+   MOBILE (PROPORÇÕES INTACTAS)
 ========================= */
 @media (max-width: 700px) {
-  html {
-    margin: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-  }
-
-  body {
-    margin: 0;
-    width: 100%;
-    height: 100%;
-    box-sizing: border-box;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-
-  #navbar-container {
-    flex: 0 0 auto;
-  }
-
-  .profile-container {
-    width: 100%;
-    flex: 1 1 0;
-    min-height: 0;
-    height: auto;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-
   .profile-card {
-    width: 100%;
-    flex: 1 1 0;
-    min-height: 0;
-    box-sizing: border-box;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
     padding: 1.4dvh 2.5vw calc(1.4dvh + env(safe-area-inset-bottom, 0px));
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-start;
     gap: 1dvh;
-    overflow: hidden;
   }
 
   .profile-header {
     flex: 4.4 1 0;
     min-height: 0;
-    display: flex;
     flex-direction: column;
-    align-items: center;
     justify-content: center;
     text-align: center;
     gap: 0.9dvh;
     padding: 1.2dvh;
-    box-sizing: border-box;
-    overflow: hidden;
   }
 
   .char-image {
     flex: 1.7 1 0;
     min-height: 0;
     width: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-  }
-
-  .char-image img {
-    height: 100%;
-    width: auto;
-    max-width: 100%;
-    aspect-ratio: 1 / 1;
-    object-fit: cover;
-    box-sizing: border-box;
-    display: block;
+    height: auto;
   }
 
   .char-info {
@@ -360,10 +389,6 @@
     margin-top: 0.6dvh;
     font-size: min(2dvh, 4.2vw);
     line-height: 1.2;
-  }
-
-  .char-info p {
-    margin: 0;
   }
 
   .level-badge {
@@ -380,12 +405,6 @@
     margin-top: 0;
   }
 
-  .level-badge img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-
   .level-badge span {
     font-size: min(2.8dvh, 5.5vw);
   }
@@ -398,16 +417,11 @@
   }
 
   .stat-box {
-    display: block;
-    align-content: center;
     padding: 0 1.5vw;
     font-size: min(1.9dvh, 4vw);
-    box-sizing: border-box;
-    overflow: hidden;
   }
 
   .title-center {
-    flex: 0 0 auto;
     font-size: min(2.1dvh, 4.5vw);
     line-height: 1.2;
     margin: 0.2dvh 0;
@@ -421,29 +435,19 @@
 
   .profile-grid {
     flex: 2.2 1 0;
-    min-height: 0;
-    display: grid;
     grid-template-columns: 1fr;
-    grid-auto-rows: 1fr;
     gap: 0.9dvh;
-    margin: 0;
   }
 
   .profile-grid div {
-    display: block;
-    align-content: center;
     padding: 0 3vw;
     font-size: min(1.9dvh, 4vw);
-    box-sizing: border-box;
-    min-height: 0;
-    overflow: hidden;
+    border-left-width: 2px;
   }
 
   .stats {
-    flex: 0 0 auto;
     grid-template-columns: 1fr;
     gap: 0.7dvh;
-    margin: 0;
   }
 
   .stats div {
@@ -458,7 +462,6 @@
     justify-content: space-evenly;
     align-items: center;
     gap: 1.2vw;
-    margin-top: 0;
     width: 100%;
     overflow: hidden;
   }
@@ -468,9 +471,6 @@
     min-width: 0;
     min-height: 0;
     height: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
   }
 
   .image-button img {
@@ -478,6 +478,5 @@
     height: 100%;
     max-width: 100%;
     max-height: 100%;
-    object-fit: contain;
   }
 }

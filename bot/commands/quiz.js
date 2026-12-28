@@ -133,7 +133,7 @@ async function gerarTabelaPontuacao(pontosObj) {
 }
 
 async function finalizarQuiz(chatJid, sock, motivo = '') {
-    const destinoQuiz = GRUPO_QUIZ || chatJid;
+    const destinoQuiz = GRUPO_QUIZ_JID || chatJid;
     const jogo = await lerJogo(destinoQuiz);
     if (!jogo || !jogo.ativo) return;
 
@@ -184,7 +184,7 @@ async function finalizarQuiz(chatJid, sock, motivo = '') {
 }
 
 async function dispararQuizNoGrupo(chatJid, sock) {
-    const destinoQuiz = GRUPO_QUIZ || chatJid;
+    const destinoQuiz = GRUPO_QUIZ_JID || chatJid;
     const chatRetorno = chatJid || destinoQuiz;
 
     const existente = await lerJogo(destinoQuiz);
@@ -271,7 +271,7 @@ async function dispararQuizNoGrupo(chatJid, sock) {
 
 async function handleQuizCommands(sock, m, text, from) {
     const cmd = text.trim().toLowerCase();
-    const destinoQuiz = GRUPO_QUIZ || from;
+    const destinoQuiz = GRUPO_QUIZ_JID || from;
 
     if (cmd === '!iniciarquiz') {
         await dispararQuizNoGrupo(from, sock);

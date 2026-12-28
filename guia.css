@@ -1,98 +1,125 @@
-/* TÍTULO (IGUAL JOGADORES) */
-
-.guide-title{
-  text-align:center;
-
-  margin-top:60px;
-  margin-bottom:40px;
+/* =========================
+   TÍTULO (IGUAL RANKING)
+========================= */
+.guide-title {
+  text-align: center;
+  margin: 50px auto 30px;
+  padding: 0 20px;
+  max-width: 900px;
 }
 
-.guide-title h1{
-  font-family:'Cinzel', serif;
-
-  font-size:42px;
-  font-weight:700;
-
-  color:#f6d365;
-
-  letter-spacing:2px;
-
-  text-shadow:2px 2px 6px rgba(0,0,0,0.8);
-
-  margin-bottom:12px;
+.guide-title h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font-family: 'Cinzel', serif;
+  font-size: 36px;
+  font-weight: 700;
+  color: #f6d365;
+  letter-spacing: 3px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85), 0 0 12px rgba(246, 211, 101, 0.2);
+  margin-bottom: 12px;
 }
 
-.guide-title p{
-  font-family:'Cinzel', serif;
-
-  color:#f5e6c8;
-
-  font-size:16px;
-
-  text-shadow:2px 2px 6px rgba(0,0,0,0.9);
+.guide-title h1::before,
+.guide-title h1::after {
+  content: "";
+  flex: 1;
+  max-width: 180px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(246, 211, 101, 0.75));
 }
 
-/* CONTAINER */
-
-.guide-container{
-  width:100%;
-  max-width:1100px;
-
-  margin:auto;
-
-  display:grid;
-
-  grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));
-
-  gap:25px;
-
-  padding:20px 20px 80px;
+.guide-title h1::after {
+  background: linear-gradient(to left, transparent, rgba(246, 211, 101, 0.75));
 }
 
-/* CARD */
-
-.guide-card{
-  background:rgba(0,0,0,0.45);
-
-  border:1px solid rgba(255,215,120,0.2);
-
-  border-radius:18px;
-
-  padding:25px;
-
-  backdrop-filter:blur(6px);
-
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  text-align:center;
-
-  transition:0.3s;
-
-  box-shadow:0 8px 20px rgba(0,0,0,0.35);
+.guide-title p {
+  font-family: 'Cinzel', serif;
+  color: #fff4d6;
+  font-size: 16px;
+  letter-spacing: 1px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  opacity: 0.92;
 }
 
-.guide-card:hover{
-  transform:translateY(-2px);
-  border-color:#f6d365;
+/* =========================
+   CONTAINER E CARDS
+========================= */
+.guide-container {
+  width: 100%;
+  max-width: 1100px;
+  margin: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+  padding: 10px 20px 70px;
 }
 
-/* TITULO CARD */
-
-.guide-card h2{
-  font-family:'Cinzel', serif;
-
-  font-size:24px;
-
-  color:#f6d365;
-
-  margin-bottom:8px;
+.guide-card {
+  background: linear-gradient(160deg, rgba(16, 18, 24, 0.88), rgba(8, 10, 14, 0.94));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(246, 211, 101, 0.24);
+  border-left: 3px solid rgba(246, 211, 101, 0.55);
+  border-radius: 14px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: transform 0.22s ease, border-color 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
 }
 
+.guide-card:hover {
+  transform: translateY(-2px) scale(1.01);
+  border-color: rgba(246, 211, 101, 0.65);
+  background: linear-gradient(160deg, rgba(24, 27, 36, 0.92), rgba(12, 14, 20, 0.96));
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.72), 0 0 14px rgba(246, 211, 101, 0.16);
+}
 
-@media(max-width:700px){
+.guide-card h2 {
+  font-family: 'Cinzel', serif;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #f6d365;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  margin-bottom: 8px;
+}
 
-  .guide-title h1{
-    font-size:34px;
+/* =========================
+   MOBILE
+========================= */
+@media (max-width: 700px) {
+  .guide-title {
+    margin: 30px auto 20px;
+  }
+
+  .guide-title h1 {
+    font-size: 26px;
+    gap: 12px;
+    letter-spacing: 2px;
+  }
+
+  .guide-title h1::before,
+  .guide-title h1::after {
+    max-width: 22%;
+  }
+
+  .guide-title p {
+    font-size: 14px;
+  }
+
+  .guide-container {
+    padding: 8px 12px 45px;
+    gap: 14px;
+  }
+
+  .guide-card {
+    padding: 18px;
+    border-radius: 12px;
   }
 }

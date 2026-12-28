@@ -21,6 +21,9 @@ function montarListaFaccoes(faccoesData, playersData) {
     Object.entries(faccoesData || {}).forEach(([chave, dados]) => {
         if (!dados) return;
 
+        // Ignora o nó "gerais"
+        if (normalizarTexto(chave) === 'gerais') return;
+
         if (chave === 'Piratas') {
             const bandos = dados.bandos || {};
             Object.entries(bandos).forEach(([bandoChave, bandoDados]) => {
@@ -90,6 +93,9 @@ function montarListaFaccoes(faccoesData, playersData) {
         });
     });
 
+    // Ordena pela maior força (desempate por maior armazém)
+    lista.sort((a, b) => (b.forca - a.forca) || (b.armazem - a.armazem));
+
     return lista;
 }
 
@@ -122,13 +128,10 @@ async function handleFaccaoCommands(sock, m, text, from) {
                 return true;
             }
 
-            // Ordena pela maior força
-            lista.sort((a, b) => b.forca - a.forca);
-
-            let msg = `⚜️ — FACÇÕES — ⚜️\n\n`;
+            let msg = `⚜️ *— FACÇÕES —* ⚜️\n\n`;
 
             lista.forEach((f) => {
-                msg += `${f.emoji} ${f.nome} ${f.emoji}\n`;
+                msg += `${f.emoji} *${f.nome}* ${f.emoji}\n`;
                 msg += `> Membros: ${f.membros.length}\n`;
                 msg += `> Força: ${f.forca.toLocaleString('pt-BR')}\n`;
                 msg += `> Armazém: ${f.armazem.toLocaleString('pt-BR')}\n\n`;

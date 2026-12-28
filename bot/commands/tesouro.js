@@ -1,8 +1,11 @@
 const axios = require('axios');
-const { FIREBASE_URL, obterJidEfetivo } = require('../index');
+const { FIREBASE_URL, obterJidEfetivo, GRUPO_AVISOS, GRUPO_QUIZ_JID } = require('../index');
 
 // Apenas os timers ficam na RAM
 const timersTesouro = {};
+
+// 10 minutos em milissegundos
+const TEMPO_AVISO_MS = 10 * 60 * 1000;
 
 const LINHAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const EMOJIS_LINHAS = ['🇦', '🇧', '🇨', '🇩', '🇪', '🇫', '🇬', '🇭'];
@@ -37,6 +40,15 @@ async function lerJogo(chatJid) {
         return res.data || null;
     } catch (e) {
         return null;
+    }
+}
+
+async function obterMencoesGrupo(sock, groupJid) {
+    try {
+        const groupMetadata = await sock.groupMetadata(groupJid);
+        return groupMetadata.participants.map(p => p.id);
+    } catch (e) {
+        return [];
     }
 }
 
@@ -94,8 +106,9 @@ async function iniciarRodada(chatJid, sock) {
     const jogo = await lerJogo(chatJid);
     if (!jogo || !jogo.ativo) return;
 
-    // Reseta quem já jogou na rodada anterior no Firebase
+    // Reseta quem já jogou na rodada anterior no Firebase e libera jogadas
     await axios.delete(tesouroUrl(chatJid, 'jogouNaRodada')).catch(() => {});
+    await axios.patch(tesouroUrl(chatJid), { aguardandoInicio: false });
 
     const eliminados = jogo.eliminados || {};
     const tabuleiroTxt = renderizarTabuleiro(jogo.tabuleiro);
@@ -127,11 +140,12 @@ async function iniciarRodada(chatJid, sock) {
 }
 
 async function finalizarTesouro(chatJid, sock, motivo = '') {
-    const jogo = await lerJogo(chatJid);
+    const destinoJogo = GRUPO_QUIZ_JID || chatJid;
+    const jogo = await lerJogo(destinoJogo);
     if (!jogo || !jogo.ativo) return;
 
-    limparTimer(chatJid);
-    await axios.patch(tesouroUrl(chatJid), { ativo: false });
+    limparTimer(destinoJogo);
+    await axios.patch(tesouroUrl(destinoJogo), { ativo: false });
 
     let motivoTxt = '🏁 A caçada terminou!';
     if (motivo === 'todas_casas') {
@@ -185,20 +199,24 @@ async function finalizarTesouro(chatJid, sock, motivo = '') {
         }
     }
 
-    await sock.sendMessage(chatJid, { text: textoFinal.trim() });
-    await axios.delete(tesouroUrl(chatJid)).catch(() => {});
+    await sock.sendMessage(destinoJogo, { text: textoFinal.trim() });
+    await axios.delete(tesouroUrl(destinoJogo)).catch(() => {});
 }
 
 async function dispararTesouroNoGrupo(chatJid, sock) {
-    const existente = await lerJogo(chatJid);
+    const destinoJogo = GRUPO_QUIZ_JID || chatJid;
+    const chatRetorno = chatJid || destinoJogo;
+
+    const existente = await lerJogo(destinoJogo);
     if (existente && existente.ativo) {
-        await sock.sendMessage(chatJid, { text: '⚠️ Já existe uma Caça ao Tesouro em andamento neste grupo!' });
+        await sock.sendMessage(chatRetorno, { text: '⚠️ Já existe uma Caça ao Tesouro em andamento ou agendada!' });
         return;
     }
 
-    // Monta e salva todo o tabuleiro (bombas + tesouros) no Firebase
-    await axios.put(tesouroUrl(chatJid), {
+    // Monta e salva todo o tabuleiro no Firebase (aguardandoInicio: true durante os 10 min)
+    await axios.put(tesouroUrl(destinoJogo), {
         ativo: true,
+        aguardandoInicio: true,
         tabuleiro: criarTabuleiro(),
         rodadaAtual: 1,
         casasAbertas: 0,
@@ -208,29 +226,47 @@ async function dispararTesouroNoGrupo(chatJid, sock) {
         eliminados: {}
     });
 
-    let mentions = [];
-    try {
-        const groupMetadata = await sock.groupMetadata(chatJid);
-        mentions = groupMetadata.participants.map(p => p.id);
-    } catch (e) {}
+    // 1ª MENSAGEM — Sempre enviada no GRUPO_AVISOS (10 minutos antes)
+    const msgAviso =
+        `🏴‍☠️ *— CAÇA AO TESOURO —* 🏴‍☠️\n\n` +
+        `⏰️ A Caça ao Tesouro vai começar em 10 minutos!\n\n` +
+        `> Tesouros escondidos: ${QTD_TESOUROS} (฿ ${VALOR_TESOURO.toLocaleString('pt-BR')} cada)\n` +
+        `> Bombas: ${QTD_BOMBAS} | Rodadas: ${MAX_RODADAS} (1 min cada)\n\n` +
+        `📜 *Regras:*\n` +
+        `1. Use *!abrir A1* até *H8* para abrir um quadrado (1 jogada por rodada).\n` +
+        `2. Cada tesouro encontrado vale ฿ ${VALOR_TESOURO.toLocaleString('pt-BR')}.\n` +
+        `3. Quem pisar em uma bomba é eliminado, mas mantém os tesouros que já pegou.\n` +
+        `4. A partida termina após ${MAX_RODADAS} rodadas ou quando todos os quadrados forem abertos.\n\n` +
+        `@todos`;
 
-    const msgInicio =
-        `🏴‍☠️ *CAÇA AO TESOURO INICIADA!* 🏴‍☠️\n\n` +
-        `💰 *Tesouros escondidos:* ${QTD_TESOUROS} (฿ ${VALOR_TESOURO.toLocaleString('pt-BR')} cada)\n` +
-        `💣 *Bombas:* ${QTD_BOMBAS} (quem explodir sai da partida, mas mantém o que já pegou)\n` +
-        `⏱️ *Regras:* ${MAX_RODADAS} rodadas de 1 minuto • 1 quadrado por rodada\n\n` +
-        `📢 @todos O mapa será enviado em instantes!`;
+    if (GRUPO_AVISOS) {
+        const mentionsAvisos = await obterMencoesGrupo(sock, GRUPO_AVISOS);
+        await sock.sendMessage(GRUPO_AVISOS, { text: msgAviso, mentions: mentionsAvisos });
+    }
 
-    await sock.sendMessage(chatJid, { text: msgInicio, mentions });
+    // Aguarda 10 minutos para enviar a 2ª mensagem no grupo do minigame
+    limparTimer(destinoJogo);
+    timersTesouro[destinoJogo] = setTimeout(async () => {
+        const estadoAtual = await lerJogo(destinoJogo);
+        if (!estadoAtual || !estadoAtual.ativo) return;
 
-    limparTimer(chatJid);
-    timersTesouro[chatJid] = setTimeout(() => {
-        iniciarRodada(chatJid, sock);
-    }, 4000);
+        const mentionsJogo = await obterMencoesGrupo(sock, destinoJogo);
+        const msgInicio =
+            `🏴‍☠️ — CAÇA AO TESOURO — 🏴‍☠️\n\n` +
+            `*CAÇA AO TESOURO INICIADA!* O mapa será enviado em instantes...\n\n` +
+            `@todos`;
+
+        await sock.sendMessage(destinoJogo, { text: msgInicio, mentions: mentionsJogo });
+
+        timersTesouro[destinoJogo] = setTimeout(() => {
+            iniciarRodada(destinoJogo, sock);
+        }, 4000);
+    }, TEMPO_AVISO_MS);
 }
 
 async function handleTesouroCommands(sock, m, text, from) {
     const cmd = text.trim().toLowerCase();
+    const destinoJogo = GRUPO_QUIZ_JID || from;
 
     if (cmd === '!iniciartesouro' || cmd === '!tesouro') {
         await dispararTesouroNoGrupo(from, sock);
@@ -238,17 +274,19 @@ async function handleTesouroCommands(sock, m, text, from) {
     }
 
     if (cmd === '!encerrartesouro') {
-        const jogo = await lerJogo(from);
+        const jogo = await lerJogo(destinoJogo);
         if (jogo && jogo.ativo) {
-            await finalizarTesouro(from, sock, 'manual');
+            await finalizarTesouro(destinoJogo, sock, 'manual');
             return true;
         }
         return false;
     }
 
     if (cmd.startsWith('!abrir')) {
-        const jogo = await lerJogo(from);
-        if (!jogo || !jogo.ativo) return false;
+        if (from !== destinoJogo) return false;
+
+        const jogo = await lerJogo(destinoJogo);
+        if (!jogo || !jogo.ativo || jogo.aguardandoInicio) return false;
 
         const senderId = obterJidEfetivo(m, from);
         const safeSender = sanitizeKey(senderId);
@@ -259,14 +297,14 @@ async function handleTesouroCommands(sock, m, text, from) {
         const tesourosPorJogador = jogo.tesourosPorJogador || {};
 
         if (eliminados[safeSender]) {
-            await sock.sendMessage(from, {
+            await sock.sendMessage(destinoJogo, {
                 text: `💀 Você já explodiu uma bomba e saiu desta partida! Seus tesouros coletados estão garantidos no final.`
             }, { quoted: m });
             return true;
         }
 
         if (jogouNaRodada[safeSender]) {
-            await sock.sendMessage(from, {
+            await sock.sendMessage(destinoJogo, {
                 text: `⏳ Você já abriu um quadrado na *Rodada ${jogo.rodadaAtual}*! Aguarde a próxima rodada.`
             }, { quoted: m });
             return true;
@@ -276,7 +314,7 @@ async function handleTesouroCommands(sock, m, text, from) {
         const match = arg.match(/^([A-H])([1-8])$/);
 
         if (!match) {
-            await sock.sendMessage(from, {
+            await sock.sendMessage(destinoJogo, {
                 text: `❌ Coordenada inválida! Use de *A1* até *H8* (exemplo: *!abrir C4*).`
             }, { quoted: m });
             return true;
@@ -287,7 +325,7 @@ async function handleTesouroCommands(sock, m, text, from) {
         const casa = jogo.tabuleiro[linhaIdx][colIdx];
 
         if (casa.aberta) {
-            await sock.sendMessage(from, {
+            await sock.sendMessage(destinoJogo, {
                 text: `⚠️ O quadrado *${arg}* já foi aberto! Escolha outro.`
             }, { quoted: m });
             return true;
@@ -322,15 +360,15 @@ async function handleTesouroCommands(sock, m, text, from) {
             resposta = `💨 @${senderId} abriu *${arg}*... mas não tinha nada lá!`;
         }
 
-        await axios.patch(tesouroUrl(from), patch);
+        await axios.patch(tesouroUrl(destinoJogo), patch);
 
-        await sock.sendMessage(from, {
+        await sock.sendMessage(destinoJogo, {
             text: resposta,
             mentions: [mentionJid]
         }, { quoted: m });
 
         if (novasCasasAbertas >= TOTAL_CASAS) {
-            await finalizarTesouro(from, sock, 'todas_casas');
+            await finalizarTesouro(destinoJogo, sock, 'todas_casas');
         }
 
         return true;

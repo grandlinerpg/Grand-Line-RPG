@@ -230,9 +230,8 @@ async function dispararTesouroNoGrupo(chatJid, sock) {
     const msgAviso =
         `🏴‍☠️ *— CAÇA AO TESOURO —* 🏴‍☠️\n\n` +
         `⏰️ A Caça ao Tesouro vai começar em 10 minutos!\n\n` +
-        `> Tesouros escondidos: ${QTD_TESOUROS} (฿ ${VALOR_TESOURO.toLocaleString('pt-BR')} cada)\n` +
+        `> Tesouros: ${QTD_TESOUROS} (฿ ${VALOR_TESOURO.toLocaleString('pt-BR')} cada)\n` +
         `> Bombas: ${QTD_BOMBAS} | Rodadas: ${MAX_RODADAS} (1 min cada)\n\n` +
-        `📜 *Regras:*\n` +
         `1. Use *!abrir A1* até *H8* para abrir um quadrado (1 jogada por rodada).\n` +
         `2. Cada tesouro encontrado vale ฿ ${VALOR_TESOURO.toLocaleString('pt-BR')}.\n` +
         `3. Quem pisar em uma bomba é eliminado, mas mantém os tesouros que já pegou.\n` +

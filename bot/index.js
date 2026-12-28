@@ -88,6 +88,7 @@ module.exports = {
 const { handleDownloadCommands } = require('./commands/download');
 const { handleAdmCommands } = require('./commands/adm');
 const { handleInfoCommands } = require('./commands/info');
+const { handleFaccaoCommands } = require('./commands/faccao');
 const { handleEfeitosCommands } = require('./commands/efeitos');
 const { handleInventarioCommands } = require('./commands/inventario');
 const { handleInfohabCommands } = require('./commands/infohab');
@@ -108,7 +109,7 @@ const { handleRotaCommands, dispararRotaNoGrupo } = require('./commands/rotaMari
 
 const HANDLERS = [
     handleAdmCommands, handleLevelCommands, handleQuizCommands, handleTesouroCommands,
-    handleRotaCommands, handleInfoCommands, handleInfohabCommands, handleEfeitosCommands,
+    handleRotaCommands, handleInfoCommands, handleFaccaoCommands, handleInfohabCommands, handleEfeitosCommands,
     handleDesafiosCommands, handleAtividadesCommands, handleViagemCommands, handleMapaCommands,
     handleLocalizacaoCommands, handleCombatesCommands, handleVincularCommands, handleResetCommand,
     handleInventarioCommands, handleAtividadesInfoCommands, handleComboCommands, handleCardCommands,

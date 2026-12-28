@@ -1,12 +1,12 @@
 const axios = require('axios');
 const { FIREBASE_URL, obterJidEfetivo } = require('../index');
 
-const jogosRota = {};
+// Apenas os timers ficam na RAM
+const timersRota = {};
 
-// Configurações do minigame
 const MAX_RODADAS = 7;
-const TEMPO_RODADA_MS = 60000; // 1 minuto por rodada
-const PREMIO_TOTAL = 100000;   // Baú dividido entre os sobreviventes
+const TEMPO_RODADA_MS = 60000;
+const PREMIO_TOTAL = 100000;
 
 const ROTAS = {
     norte: { id: 'norte', nome: 'Norte', emoji: '🧭' },
@@ -25,7 +25,43 @@ const EVENTOS_PERIGO = [
     'entrou em um redemoinho mortal! 🌀'
 ];
 
-// Normaliza o comando do jogador (aceita nome ou número 1, 2, 3, 4)
+function sanitizeKey(str) {
+    return String(str ?? '').replace(/[.#$[\]/%]/g, '_');
+}
+
+function rotaUrl(chatJid, subPath = '') {
+    const base = `${FIREBASE_URL}/minigames/rota/${sanitizeKey(chatJid)}`;
+    return subPath ? `${base}/${subPath}.json` : `${base}.json`;
+}
+
+function limparTimer(chatJid) {
+    if (timersRota[chatJid]) {
+        clearTimeout(timersRota[chatJid]);
+        delete timersRota[chatJid];
+    }
+}
+
+async function lerJogo(chatJid) {
+    try {
+        const res = await axios.get(rotaUrl(chatJid));
+        return res.data || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// Pré-sorteia as 7 rotas letais e seus eventos
+function gerarRotasPerigosas() {
+    const lista = [];
+    for (let i = 0; i < MAX_RODADAS; i++) {
+        lista.push({
+            rota: LISTA_ROTAS[Math.floor(Math.random() * LISTA_ROTAS.length)],
+            evento: EVENTOS_PERIGO[Math.floor(Math.random() * EVENTOS_PERIGO.length)]
+        });
+    }
+    return lista;
+}
+
 function parseRota(arg) {
     const limpo = arg.trim().toLowerCase();
     if (limpo === 'norte' || limpo === '1') return 'norte';
@@ -35,16 +71,17 @@ function parseRota(arg) {
     return null;
 }
 
-// Inicia uma rodada de 1 minuto
 async function iniciarRodada(chatJid, sock) {
-    const jogo = jogosRota[chatJid];
+    const jogo = await lerJogo(chatJid);
     if (!jogo || !jogo.ativo) return;
 
-    jogo.escolhasRodada = {}; // { senderId: 'norte' | 'sul' | 'leste' | 'oeste' }
+    // Limpa escolhas da rodada anterior no Firebase
+    await axios.delete(rotaUrl(chatJid, 'escolhasRodada')).catch(() => {});
 
+    const vivos = jogo.vivos || {};
     const avisoEntrada = jogo.rodadaAtual === 1
         ? `📢 *Inscrições abertas!* Escolha sua rota agora para entrar na viagem.`
-        : `⛵ *Sobreviventes atuais:* ${jogo.vivos.size} (quem não escolher a tempo fica à deriva!)`;
+        : `⛵ *Sobreviventes atuais:* ${Object.keys(vivos).length} (quem não escolher a tempo fica à deriva!)`;
 
     const msgRodada =
         `🌊 *ROTA MARÍTIMA — RODADA ${jogo.rodadaAtual}/${MAX_RODADAS}* 🌊\n\n` +
@@ -57,45 +94,57 @@ async function iniciarRodada(chatJid, sock) {
 
     await sock.sendMessage(chatJid, { text: msgRodada });
 
-    if (jogo.timerRodada) clearTimeout(jogo.timerRodada);
+    limparTimer(chatJid);
 
-    jogo.timerRodada = setTimeout(async () => {
+    timersRota[chatJid] = setTimeout(async () => {
         await encerrarRodada(chatJid, sock);
     }, TEMPO_RODADA_MS);
 }
 
-// Avalia o resultado da rodada atual
 async function encerrarRodada(chatJid, sock) {
-    const jogo = jogosRota[chatJid];
+    const jogo = await lerJogo(chatJid);
     if (!jogo || !jogo.ativo) return;
 
-    // Se ninguém entrou na Rodada 1, encerra logo
-    if (jogo.rodadaAtual === 1 && jogo.vivos.size === 0) {
+    const vivos = jogo.vivos || {};
+    const eliminados = jogo.eliminados || {};
+    const escolhasRodada = jogo.escolhasRodada || {};
+    const mentionJids = jogo.mentionJids || {};
+
+    if (jogo.rodadaAtual === 1 && Object.keys(vivos).length === 0) {
         return await finalizarRota(chatJid, sock, 'sem_jogadores');
     }
 
-    // Sorteia a rota que será atacada
-    const rotaPerigosa = LISTA_ROTAS[Math.floor(Math.random() * LISTA_ROTAS.length)];
-    const evento = EVENTOS_PERIGO[Math.floor(Math.random() * EVENTOS_PERIGO.length)];
+    // Lê a rota letal pré-sorteada no Firebase para esta rodada
+    const sorteioRodada = (jogo.rotasPerigosas || [])[jogo.rodadaAtual - 1] || {
+        rota: LISTA_ROTAS[0],
+        evento: EVENTOS_PERIGO[0]
+    };
+    const rotaPerigosa = sorteioRodada.rota;
+    const evento = sorteioRodada.evento;
     const infoRota = ROTAS[rotaPerigosa];
 
     const eliminadosAgora = [];
     const eliminadosDeriva = [];
 
-    for (const senderId of [...jogo.vivos]) {
-        const escolha = jogo.escolhasRodada[senderId];
+    for (const senderId of Object.keys(vivos)) {
+        const escolha = escolhasRodada[senderId];
 
         if (!escolha) {
-            // Não escolheu a tempo (só acontece da rodada 2 em diante)
-            jogo.vivos.delete(senderId);
-            jogo.eliminados.add(senderId);
+            delete vivos[senderId];
+            eliminados[senderId] = true;
             eliminadosDeriva.push(senderId);
         } else if (escolha === rotaPerigosa) {
-            jogo.vivos.delete(senderId);
-            jogo.eliminados.add(senderId);
+            delete vivos[senderId];
+            eliminados[senderId] = true;
             eliminadosAgora.push(senderId);
         }
     }
+
+    // Atualiza vivos e eliminados no Firebase
+    await axios.patch(rotaUrl(chatJid), {
+        vivos,
+        eliminados
+    });
 
     let textoResultado =
         `💥 *RESULTADO DA RODADA ${jogo.rodadaAtual}/${MAX_RODADAS}* 💥\n\n` +
@@ -107,7 +156,7 @@ async function encerrarRodada(chatJid, sock) {
         textoResultado += `💀 *Naufragaram na rota ${infoRota.nome}:*\n`;
         for (const id of eliminadosAgora) {
             textoResultado += `• @${id}\n`;
-            if (jogo.mentionJids[id]) mentions.push(jogo.mentionJids[id]);
+            if (mentionJids[id]) mentions.push(mentionJids[id]);
         }
         textoResultado += `\n`;
     } else {
@@ -118,17 +167,17 @@ async function encerrarRodada(chatJid, sock) {
         textoResultado += `⏳ *Ficaram à deriva (não escolheram a tempo):*\n`;
         for (const id of eliminadosDeriva) {
             textoResultado += `• @${id}\n`;
-            if (jogo.mentionJids[id]) mentions.push(jogo.mentionJids[id]);
+            if (mentionJids[id]) mentions.push(mentionJids[id]);
         }
         textoResultado += `\n`;
     }
 
-    textoResultado += `⛵ *Sobreviventes restantes:* ${jogo.vivos.size}`;
+    const totalVivos = Object.keys(vivos).length;
+    textoResultado += `⛵ *Sobreviventes restantes:* ${totalVivos}`;
 
     await sock.sendMessage(chatJid, { text: textoResultado.trim(), mentions });
 
-    // Verifica condições de fim de jogo
-    if (jogo.vivos.size === 0) {
+    if (totalVivos === 0) {
         return await finalizarRota(chatJid, sock, 'todos_eliminados');
     }
 
@@ -136,20 +185,20 @@ async function encerrarRodada(chatJid, sock) {
         return await finalizarRota(chatJid, sock, 'vitoria');
     }
 
-    // Próxima rodada após 4 segundos para o pessoal ler o resultado
-    jogo.rodadaAtual++;
-    jogo.timerRodada = setTimeout(() => {
+    await axios.patch(rotaUrl(chatJid), { rodadaAtual: jogo.rodadaAtual + 1 });
+
+    limparTimer(chatJid);
+    timersRota[chatJid] = setTimeout(() => {
         iniciarRodada(chatJid, sock);
     }, 4000);
 }
 
-// Encerra o minigame e distribui o prêmio no Firebase
 async function finalizarRota(chatJid, sock, motivo = '') {
-    const jogo = jogosRota[chatJid];
+    const jogo = await lerJogo(chatJid);
     if (!jogo || !jogo.ativo) return;
 
-    jogo.ativo = false;
-    if (jogo.timerRodada) clearTimeout(jogo.timerRodada);
+    limparTimer(chatJid);
+    await axios.patch(rotaUrl(chatJid), { ativo: false });
 
     let motivoTxt = '🏁 A viagem chegou ao fim!';
     if (motivo === 'vitoria') {
@@ -164,7 +213,7 @@ async function finalizarRota(chatJid, sock, motivo = '') {
 
     let textoFinal = `🌊 *ROTA MARÍTIMA ENCERRADA!* 🌊\n${motivoTxt}\n\n`;
 
-    const sobreviventes = [...jogo.vivos];
+    const sobreviventes = Object.keys(jogo.vivos || {});
 
     if (motivo !== 'vitoria' || sobreviventes.length === 0) {
         textoFinal += `🏆 *LISTA DE RECOMPENSAS:*\nNinguém levou o baú desta vez!`;
@@ -201,25 +250,26 @@ async function finalizarRota(chatJid, sock, motivo = '') {
     }
 
     await sock.sendMessage(chatJid, { text: textoFinal.trim() });
-    delete jogosRota[chatJid];
+    await axios.delete(rotaUrl(chatJid)).catch(() => {});
 }
 
-// Inicia uma nova partida no grupo
 async function dispararRotaNoGrupo(chatJid, sock) {
-    if (jogosRota[chatJid] && jogosRota[chatJid].ativo) {
+    const existente = await lerJogo(chatJid);
+    if (existente && existente.ativo) {
         await sock.sendMessage(chatJid, { text: '⚠️ Já existe uma Rota Marítima em andamento neste grupo!' });
         return;
     }
 
-    jogosRota[chatJid] = {
+    // Monta e salva as 7 rotas letais + estado inicial no Firebase
+    await axios.put(rotaUrl(chatJid), {
         ativo: true,
         rodadaAtual: 1,
-        vivos: new Set(),
-        eliminados: new Set(),
+        rotasPerigosas: gerarRotasPerigosas(),
+        vivos: {},
+        eliminados: {},
         escolhasRodada: {},
-        mentionJids: {}, // { senderId: jidCompleto }
-        timerRodada: null
-    };
+        mentionJids: {}
+    });
 
     let mentions = [];
     try {
@@ -236,12 +286,12 @@ async function dispararRotaNoGrupo(chatJid, sock) {
 
     await sock.sendMessage(chatJid, { text: msgInicio, mentions });
 
-    setTimeout(() => {
+    limparTimer(chatJid);
+    timersRota[chatJid] = setTimeout(() => {
         iniciarRodada(chatJid, sock);
     }, 4000);
 }
 
-// Handler de comandos para plugar no index.js
 async function handleRotaCommands(sock, m, text, from) {
     const cmd = text.trim().toLowerCase();
 
@@ -251,7 +301,8 @@ async function handleRotaCommands(sock, m, text, from) {
     }
 
     if (cmd === '!encerrarrota') {
-        if (jogosRota[from] && jogosRota[from].ativo) {
+        const jogo = await lerJogo(from);
+        if (jogo && jogo.ativo) {
             await finalizarRota(from, sock, 'manual');
             return true;
         }
@@ -259,31 +310,33 @@ async function handleRotaCommands(sock, m, text, from) {
     }
 
     if (cmd.startsWith('!ir')) {
-        const jogo = jogosRota[from];
+        const jogo = await lerJogo(from);
         if (!jogo || !jogo.ativo) return false;
 
         const senderId = obterJidEfetivo(m, from);
+        const safeSender = sanitizeKey(senderId);
         const mentionJid = m.key.participant || m.key.remoteJid || from;
 
-        // Verifica se já foi eliminado
-        if (jogo.eliminados.has(senderId)) {
+        const vivos = jogo.vivos || {};
+        const eliminados = jogo.eliminados || {};
+        const escolhasRodada = jogo.escolhasRodada || {};
+
+        if (eliminados[safeSender]) {
             await sock.sendMessage(from, {
                 text: `💀 Seu navio já naufragou nesta viagem! Aguarde a próxima Rota Marítima.`
             }, { quoted: m });
             return true;
         }
 
-        // Da rodada 2 em diante, bloqueia quem não participou desde a rodada 1
-        if (jogo.rodadaAtual > 1 && !jogo.vivos.has(senderId)) {
+        if (jogo.rodadaAtual > 1 && !vivos[safeSender]) {
             await sock.sendMessage(from, {
                 text: `🚫 A viagem já partiu! Só pode continuar quem embarcou desde a *Rodada 1*.`
             }, { quoted: m });
             return true;
         }
 
-        // Verifica se já escolheu nesta rodada
-        if (jogo.escolhasRodada[senderId]) {
-            const rotaAtual = ROTAS[jogo.escolhasRodada[senderId]];
+        if (escolhasRodada[safeSender]) {
+            const rotaAtual = ROTAS[escolhasRodada[safeSender]];
             await sock.sendMessage(from, {
                 text: `⏳ Você já escolheu a rota *${rotaAtual.emoji} ${rotaAtual.nome}* na Rodada ${jogo.rodadaAtual}! Aguarde o fim do tempo.`
             }, { quoted: m });
@@ -300,12 +353,15 @@ async function handleRotaCommands(sock, m, text, from) {
             return true;
         }
 
-        // Registra o jogador na Rodada 1 e salva a escolha
+        const patch = {
+            [`mentionJids/${safeSender}`]: mentionJid,
+            [`escolhasRodada/${safeSender}`]: rotaEscolhida
+        };
         if (jogo.rodadaAtual === 1) {
-            jogo.vivos.add(senderId);
+            patch[`vivos/${safeSender}`] = true;
         }
-        jogo.mentionJids[senderId] = mentionJid;
-        jogo.escolhasRodada[senderId] = rotaEscolhida;
+
+        await axios.patch(rotaUrl(from), patch);
 
         const infoRota = ROTAS[rotaEscolhida];
         await sock.sendMessage(from, {
@@ -319,4 +375,4 @@ async function handleRotaCommands(sock, m, text, from) {
     return false;
 }
 
-module.exports = { handleRotaCommands, dispararRotaNoGrupo, jogosRota };
+module.exports = { handleRotaCommands, dispararRotaNoGrupo };

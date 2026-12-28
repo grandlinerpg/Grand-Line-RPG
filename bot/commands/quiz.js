@@ -1,9 +1,25 @@
 const axios = require('axios');
 const { FIREBASE_URL, obterJidEfetivo } = require('../index');
 
-const jogosQuiz = {};
+// Apenas os timers ficam na RAM
+const timersQuiz = {};
 
-// Função auxiliar para normalizar texto (remove acentos, espaços extras e coloca em minúsculo)
+function sanitizeKey(str) {
+    return String(str ?? '').replace(/[.#$[\]/%]/g, '_');
+}
+
+function quizUrl(chatJid, subPath = '') {
+    const base = `${FIREBASE_URL}/minigames/quiz/${sanitizeKey(chatJid)}`;
+    return subPath ? `${base}/${subPath}.json` : `${base}.json`;
+}
+
+function limparTimer(chatJid) {
+    if (timersQuiz[chatJid]) {
+        clearTimeout(timersQuiz[chatJid]);
+        delete timersQuiz[chatJid];
+    }
+}
+
 function normalizarTexto(str) {
     if (!str) return '';
     return String(str)
@@ -13,7 +29,6 @@ function normalizarTexto(str) {
         .trim();
 }
 
-// Extrai a resposta correta do objeto de pergunta (suporta vários formatos de banco)
 function obterRespostaCorreta(q) {
     if (!q) return '';
     if (q.resposta !== undefined && q.resposta !== null) return String(q.resposta);
@@ -22,18 +37,29 @@ function obterRespostaCorreta(q) {
     return '';
 }
 
+async function lerJogo(chatJid) {
+    try {
+        const res = await axios.get(quizUrl(chatJid));
+        return res.data || null;
+    } catch (e) {
+        return null;
+    }
+}
+
 async function enviarProximaPergunta(chatJid, sock) {
-    const jogo = jogosQuiz[chatJid];
+    const jogo = await lerJogo(chatJid);
     if (!jogo || !jogo.ativo) return;
 
-    if (jogo.perguntaAtual >= jogo.perguntas.length) {
+    const perguntas = jogo.perguntas || [];
+    const indice = jogo.perguntaAtual || 0;
+
+    if (indice >= perguntas.length) {
         return await finalizarQuiz(chatJid, sock);
     }
 
-    const q = jogo.perguntas[jogo.perguntaAtual];
-    jogo.respondida = false;
+    const q = perguntas[indice];
+    await axios.patch(quizUrl(chatJid), { respondida: false });
 
-    // Formata opções se existirem
     let textoOpcoes = '';
     if (Array.isArray(q.opcoes) && q.opcoes.length > 0) {
         textoOpcoes = '\n\n' + q.opcoes.map((opt, i) => `*${i + 1}.* ${opt}`).join('\n');
@@ -42,30 +68,34 @@ async function enviarProximaPergunta(chatJid, sock) {
     }
 
     await sock.sendMessage(chatJid, {
-        text: `❓ *PERGUNTA (${jogo.perguntaAtual + 1}/${jogo.perguntas.length}):*\n\n${q.pergunta || q.titulo}${textoOpcoes}\n\n⏳ *Tempo:* 30 segundos para responder!`
+        text: `❓ *PERGUNTA (${indice + 1}/${perguntas.length}):*\n\n${q.pergunta || q.titulo}${textoOpcoes}\n\n⏳ *Tempo:* 30 segundos para responder!`
     });
 
-    if (jogo.timerPergunta) clearTimeout(jogo.timerPergunta);
+    limparTimer(chatJid);
 
-    // Ajustado tempo para 30 segundos (30000 ms)
-    jogo.timerPergunta = setTimeout(async () => {
-        if (jogosQuiz[chatJid] && jogosQuiz[chatJid].ativo && !jogosQuiz[chatJid].respondida) {
-            jogosQuiz[chatJid].respondida = true;
-
-            const respExibicao = obterRespostaCorreta(q);
-            await sock.sendMessage(chatJid, {
-                text: `⏰ *TEMPO ESGOTADO!* Ninguém acertou a tempo.\n💡 *Resposta correta:* ${respExibicao}`
-            });
-
-            jogosQuiz[chatJid].perguntaAtual++;
-            setTimeout(() => enviarProximaPergunta(chatJid, sock), 3000);
+    timersQuiz[chatJid] = setTimeout(async () => {
+        const estadoAtual = await lerJogo(chatJid);
+        if (!estadoAtual || !estadoAtual.ativo || estadoAtual.respondida || estadoAtual.perguntaAtual !== indice) {
+            return;
         }
+
+        await axios.patch(quizUrl(chatJid), {
+            respondida: true,
+            perguntaAtual: indice + 1
+        });
+
+        const respExibicao = obterRespostaCorreta(q);
+        await sock.sendMessage(chatJid, {
+            text: `⏰ *TEMPO ESGOTADO!* Ninguém acertou a tempo.\n💡 *Resposta correta:* ${respExibicao}`
+        });
+
+        timersQuiz[chatJid] = setTimeout(() => enviarProximaPergunta(chatJid, sock), 3000);
     }, 30000);
 }
 
 async function gerarTabelaPontuacao(pontosObj) {
-    const participantes = Object.keys(pontosObj);
-    if (participantes.length === 0) return "Ninguém pontuou ainda.";
+    const participantes = Object.keys(pontosObj || {});
+    if (participantes.length === 0) return 'Ninguém pontuou ainda.';
 
     participantes.sort((a, b) => pontosObj[b] - pontosObj[a]);
 
@@ -75,28 +105,34 @@ async function gerarTabelaPontuacao(pontosObj) {
 
         let tabela = `📊 *TABELA DE PONTUAÇÃO:*\n`;
         participantes.forEach((senderId, idx) => {
-            const playerUid = Object.keys(playersData).find(u => 
-                String(playersData[u]?.number?.LID || '').trim() === senderId || 
+            const playerUid = Object.keys(playersData).find(u =>
+                String(playersData[u]?.number?.LID || '').trim() === senderId ||
                 String(playersData[u]?.number?.n || '').trim() === senderId
             );
-            const nome = playerUid ? (playersData[playerUid]?.character?.charName || playersData[playerUid]?.nome || "Lutador") : `@${senderId}`;
+            const nome = playerUid
+                ? (playersData[playerUid]?.character?.charName || playersData[playerUid]?.nome || 'Lutador')
+                : `@${senderId}`;
             tabela += `${idx + 1}º ${nome} — ${pontosObj[senderId]} Pt(s)\n`;
         });
         return tabela.trim();
     } catch (e) {
-        return "Erro ao carregar ranking.";
+        return 'Erro ao carregar ranking.';
     }
 }
 
-async function finalizarQuiz(chatJid, sock) {
-    const jogo = jogosQuiz[chatJid];
-    if (!jogo) return;
+async function finalizarQuiz(chatJid, sock, motivo = '') {
+    const jogo = await lerJogo(chatJid);
+    if (!jogo || !jogo.ativo) return;
 
-    jogo.ativo = false;
-    if (jogo.timerPergunta) clearTimeout(jogo.timerPergunta);
+    limparTimer(chatJid);
+    await axios.patch(quizUrl(chatJid), { ativo: false });
 
-    let textoFinal = `🏴‍☠️ *O QUIZ FOI ENCERRADO!* 🏴‍☠️\n\n🏆 *GANHADORES DA RODADA:*\n`;
-    const participantes = Object.keys(jogo.pontos);
+    const motivoTxt = motivo === 'manual' ? '🛑 *O Quiz foi encerrado manualmente.*\n\n' : '';
+    let textoFinal = `🏴‍☠️ *O QUIZ FOI ENCERRADO!* 🏴‍☠️\n${motivoTxt}🏆 *GANHADORES DA RODADA:*\n`;
+
+    const pontos = jogo.pontos || {};
+    const participantes = Object.keys(pontos);
+    const totalPerguntas = (jogo.perguntas || []).length || 1;
 
     if (participantes.length === 0) {
         textoFinal += `Ninguém pontuou nesta rodada! 💀`;
@@ -106,19 +142,21 @@ async function finalizarQuiz(chatJid, sock) {
             const playersData = playersRes.data || {};
 
             for (const senderId of participantes) {
-                const acertos = jogo.pontos[senderId];
-                const premioGanhado = acertos * Math.floor(jogo.premioTotal / jogo.perguntas.length);
+                const acertos = pontos[senderId];
+                const premioGanhado = acertos * Math.floor((jogo.premioTotal || 30000) / totalPerguntas);
 
-                const playerUid = Object.keys(playersData).find(u => 
-                    String(playersData[u]?.number?.LID || '').trim() === senderId || 
+                const playerUid = Object.keys(playersData).find(u =>
+                    String(playersData[u]?.number?.LID || '').trim() === senderId ||
                     String(playersData[u]?.number?.n || '').trim() === senderId
                 );
-                let nomePlayer = "Lutador";
+                let nomePlayer = 'Lutador';
 
                 if (playerUid) {
-                    nomePlayer = playersData[playerUid]?.character?.charName || playersData[playerUid]?.nome || "Lutador";
+                    nomePlayer = playersData[playerUid]?.character?.charName || playersData[playerUid]?.nome || 'Lutador';
                     const saldoAtual = playersData[playerUid]?.info?.saldo || 0;
-                    await axios.patch(`${FIREBASE_URL}/players/${playerUid}/info.json`, { saldo: saldoAtual + premioGanhado });
+                    await axios.patch(`${FIREBASE_URL}/players/${playerUid}/info.json`, {
+                        saldo: saldoAtual + premioGanhado
+                    });
                 }
 
                 textoFinal += `👤 *${nomePlayer}:* ${acertos} acerto(s) ➔ +฿ ${premioGanhado.toLocaleString('pt-BR')}\n`;
@@ -128,12 +166,16 @@ async function finalizarQuiz(chatJid, sock) {
         }
     }
 
-    await sock.sendMessage(chatJid, { text: textoFinal });
-    delete jogosQuiz[chatJid];
+    await sock.sendMessage(chatJid, { text: textoFinal.trim() });
+    await axios.delete(quizUrl(chatJid)).catch(() => {});
 }
 
 async function dispararQuizNoGrupo(chatJid, sock) {
-    if (jogosQuiz[chatJid] && jogosQuiz[chatJid].ativo) return;
+    const existente = await lerJogo(chatJid);
+    if (existente && existente.ativo) {
+        await sock.sendMessage(chatJid, { text: '⚠️ Já existe um Quiz em andamento neste grupo!' });
+        return;
+    }
 
     try {
         const quizRes = await axios.get(`${FIREBASE_URL}/quiz.json`);
@@ -152,26 +194,24 @@ async function dispararQuizNoGrupo(chatJid, sock) {
             return;
         }
 
-        // Embaralha as perguntas
         for (let i = listaPerguntas.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [listaPerguntas[i], listaPerguntas[j]] = [listaPerguntas[j], listaPerguntas[i]];
         }
 
-        // Ajustado número máximo de perguntas para 30
         const QTD_PERGUNTAS = Math.min(30, listaPerguntas.length);
         const perguntasSorteadas = listaPerguntas.slice(0, QTD_PERGUNTAS);
         const PREMIO_TOTAL = 30000;
 
-        jogosQuiz[chatJid] = {
-            perguntas: perguntasSorteadas,
-            perguntaAtual: 0,
-            pontos: {},
-            premioTotal: PREMIO_TOTAL,
+        // Salva toda a partida + as 30 perguntas no Firebase
+        await axios.put(quizUrl(chatJid), {
             ativo: true,
             respondida: false,
-            timerPergunta: null
-        };
+            perguntaAtual: 0,
+            premioTotal: PREMIO_TOTAL,
+            perguntas: perguntasSorteadas,
+            pontos: {}
+        });
 
         let mentions = [];
         try {
@@ -179,33 +219,46 @@ async function dispararQuizNoGrupo(chatJid, sock) {
             mentions = groupMetadata.participants.map(p => p.id);
         } catch (e) {}
 
-        const msgInicio = `⏰ *HORÁRIO DO QUIZ DIÁRIO!* ⏰\n\n` +
-                          `🏴‍☠️ *O QUIZ DA GRAND LINE COMEÇOU!*\n\n` +
-                          `🎯 *Total de Perguntas:* ${QTD_PERGUNTAS}\n` +
-                          `💰 *Prêmio Total:* ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')}\n\n` +
-                          `📢 @todos A primeira pergunta será enviada em instantes!`;
+        const msgInicio =
+            `⏰ *HORÁRIO DO QUIZ DIÁRIO!* ⏰\n\n` +
+            `🏴‍☠️ *O QUIZ DA GRAND LINE COMEÇOU!*\n\n` +
+            `🎯 *Total de Perguntas:* ${QTD_PERGUNTAS}\n` +
+            `💰 *Prêmio Total:* ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')}\n\n` +
+            `📢 @todos A primeira pergunta será enviada em instantes!`;
 
-        await sock.sendMessage(chatJid, { text: msgInicio, mentions: mentions });
+        await sock.sendMessage(chatJid, { text: msgInicio, mentions });
 
-        setTimeout(() => {
+        limparTimer(chatJid);
+        timersQuiz[chatJid] = setTimeout(() => {
             enviarProximaPergunta(chatJid, sock);
         }, 5000);
-
     } catch (err) {
         console.error('Erro ao disparar quiz:', err.message);
     }
 }
 
 async function handleQuizCommands(sock, m, text, from) {
-    if (text === '!iniciarquiz') {
+    const cmd = text.trim().toLowerCase();
+
+    if (cmd === '!iniciarquiz') {
         await dispararQuizNoGrupo(from, sock);
         return true;
     }
 
-    // Verificação de Respostas do Quiz
-    if (jogosQuiz[from] && jogosQuiz[from].ativo && !jogosQuiz[from].respondida) {
-        const jogo = jogosQuiz[from];
-        const qAtual = jogo.perguntas[jogo.perguntaAtual];
+    if (cmd === '!encerrarquiz') {
+        const jogo = await lerJogo(from);
+        if (jogo && jogo.ativo) {
+            await finalizarQuiz(from, sock, 'manual');
+            return true;
+        }
+        return false;
+    }
+
+    const jogo = await lerJogo(from);
+    if (jogo && jogo.ativo && !jogo.respondida) {
+        const perguntas = jogo.perguntas || [];
+        const indice = jogo.perguntaAtual || 0;
+        const qAtual = perguntas[indice];
 
         if (!qAtual) return false;
 
@@ -214,13 +267,19 @@ async function handleQuizCommands(sock, m, text, from) {
         const respCertaNorm = normalizarTexto(respostaCerta);
 
         if (respCertaNorm && respUsuarioNorm === respCertaNorm) {
-            jogo.respondida = true;
-            if (jogo.timerPergunta) clearTimeout(jogo.timerPergunta);
+            limparTimer(from);
 
             const senderId = obterJidEfetivo(m, from);
-            jogo.pontos[senderId] = (jogo.pontos[senderId] || 0) + 1;
+            const pontos = jogo.pontos || {};
+            pontos[senderId] = (pontos[senderId] || 0) + 1;
 
-            const tabelaPontos = await gerarTabelaPontuacao(jogo.pontos);
+            await axios.patch(quizUrl(from), {
+                respondida: true,
+                perguntaAtual: indice + 1,
+                [`pontos/${sanitizeKey(senderId)}`]: pontos[senderId]
+            });
+
+            const tabelaPontos = await gerarTabelaPontuacao(pontos);
             const msgAcerto = `🎉 *RESPOSTA CORRETA!* @${senderId} acertou!\n\n${tabelaPontos}`;
 
             await sock.sendMessage(from, {
@@ -228,8 +287,7 @@ async function handleQuizCommands(sock, m, text, from) {
                 mentions: [m.key.participant || m.key.remoteJid || from]
             }, { quoted: m });
 
-            jogo.perguntaAtual++;
-            setTimeout(() => enviarProximaPergunta(from, sock), 3000);
+            timersQuiz[from] = setTimeout(() => enviarProximaPergunta(from, sock), 3000);
             return true;
         }
     }
@@ -237,4 +295,4 @@ async function handleQuizCommands(sock, m, text, from) {
     return false;
 }
 
-module.exports = { handleQuizCommands, dispararQuizNoGrupo, jogosQuiz };
+module.exports = { handleQuizCommands, dispararQuizNoGrupo };

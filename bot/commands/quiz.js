@@ -1,8 +1,11 @@
 const axios = require('axios');
-const { FIREBASE_URL, obterJidEfetivo } = require('../index');
+const { FIREBASE_URL, obterJidEfetivo, GRUPO_AVISOS, GRUPO_QUIZ } = require('../index');
 
 // Apenas os timers ficam na RAM
 const timersQuiz = {};
+
+// 10 minutos em milissegundos
+const TEMPO_AVISO_MS = 10 * 60 * 1000;
 
 function sanitizeKey(str) {
     return String(str ?? '').replace(/[.#$[\]/%]/g, '_');
@@ -43,6 +46,15 @@ async function lerJogo(chatJid) {
         return res.data || null;
     } catch (e) {
         return null;
+    }
+}
+
+async function obterMencoesGrupo(sock, groupJid) {
+    try {
+        const groupMetadata = await sock.groupMetadata(groupJid);
+        return groupMetadata.participants.map(p => p.id);
+    } catch (e) {
+        return [];
     }
 }
 
@@ -121,11 +133,12 @@ async function gerarTabelaPontuacao(pontosObj) {
 }
 
 async function finalizarQuiz(chatJid, sock, motivo = '') {
-    const jogo = await lerJogo(chatJid);
+    const destinoQuiz = GRUPO_QUIZ || chatJid;
+    const jogo = await lerJogo(destinoQuiz);
     if (!jogo || !jogo.ativo) return;
 
-    limparTimer(chatJid);
-    await axios.patch(quizUrl(chatJid), { ativo: false });
+    limparTimer(destinoQuiz);
+    await axios.patch(quizUrl(destinoQuiz), { ativo: false });
 
     const motivoTxt = motivo === 'manual' ? '🛑 *O Quiz foi encerrado manualmente.*\n\n' : '';
     let textoFinal = `🏴‍☠️ *O QUIZ FOI ENCERRADO!* 🏴‍☠️\n${motivoTxt}🏆 *GANHADORES DA RODADA:*\n`;
@@ -166,14 +179,17 @@ async function finalizarQuiz(chatJid, sock, motivo = '') {
         }
     }
 
-    await sock.sendMessage(chatJid, { text: textoFinal.trim() });
-    await axios.delete(quizUrl(chatJid)).catch(() => {});
+    await sock.sendMessage(destinoQuiz, { text: textoFinal.trim() });
+    await axios.delete(quizUrl(destinoQuiz)).catch(() => {});
 }
 
 async function dispararQuizNoGrupo(chatJid, sock) {
-    const existente = await lerJogo(chatJid);
+    const destinoQuiz = GRUPO_QUIZ || chatJid;
+    const chatRetorno = chatJid || destinoQuiz;
+
+    const existente = await lerJogo(destinoQuiz);
     if (existente && existente.ativo) {
-        await sock.sendMessage(chatJid, { text: '⚠️ Já existe um Quiz em andamento neste grupo!' });
+        await sock.sendMessage(chatRetorno, { text: '⚠️ Já existe um Quiz em andamento ou agendado!' });
         return;
     }
 
@@ -182,7 +198,7 @@ async function dispararQuizNoGrupo(chatJid, sock) {
         const quizObj = quizRes.data;
 
         if (!quizObj) {
-            await sock.sendMessage(chatJid, { text: '❌ Nenhuma pergunta cadastrada no banco de dados!' });
+            await sock.sendMessage(chatRetorno, { text: '❌ Nenhuma pergunta cadastrada no banco de dados!' });
             return;
         }
 
@@ -190,7 +206,7 @@ async function dispararQuizNoGrupo(chatJid, sock) {
         listaPerguntas = listaPerguntas.filter(q => q && (q.pergunta || q.titulo));
 
         if (listaPerguntas.length === 0) {
-            await sock.sendMessage(chatJid, { text: '❌ Nenhuma pergunta válida encontrada!' });
+            await sock.sendMessage(chatRetorno, { text: '❌ Nenhuma pergunta válida encontrada!' });
             return;
         }
 
@@ -203,35 +219,51 @@ async function dispararQuizNoGrupo(chatJid, sock) {
         const perguntasSorteadas = listaPerguntas.slice(0, QTD_PERGUNTAS);
         const PREMIO_TOTAL = 30000;
 
-        // Salva toda a partida + as 30 perguntas no Firebase
-        await axios.put(quizUrl(chatJid), {
+        // Salva no Firebase sempre vinculado ao GRUPO_QUIZ
+        await axios.put(quizUrl(destinoQuiz), {
             ativo: true,
-            respondida: false,
+            respondida: true,
             perguntaAtual: 0,
             premioTotal: PREMIO_TOTAL,
             perguntas: perguntasSorteadas,
             pontos: {}
         });
 
-        let mentions = [];
-        try {
-            const groupMetadata = await sock.groupMetadata(chatJid);
-            mentions = groupMetadata.participants.map(p => p.id);
-        } catch (e) {}
+        // 1ª MENSAGEM — Sempre enviada no GRUPO_AVISOS (10 minutos antes)
+        const msgAviso =
+            `🏴‍☠️ *— QUIZ DA GRAND LINE —* 🏴‍☠️\n\n` +
+            `⏰️ O Quiz da Grand Line vai começar em 10 minutos!\n\n` +
+            `> Total de Perguntas: ${QTD_PERGUNTAS}\n` +
+            `> Prêmio Total: ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')}\n\n\n` +
+            `1. Você tem 30 segundos para responder cada uma.\n` +
+            `2. Quem enviar a resposta correta primeiro leva o ponto.\n` +
+            `3. Não precisa se preocupar com acentos ou letras maiúsculas.\n` +
+            `4. O prêmio será dividido proporcionalmente pelos acertos.\n\n` +
+            `@todos`;
 
-        const msgInicio =
-            `⏰ *HORÁRIO DO QUIZ DIÁRIO!* ⏰\n\n` +
-            `🏴‍☠️ *O QUIZ DA GRAND LINE COMEÇOU!*\n\n` +
-            `🎯 *Total de Perguntas:* ${QTD_PERGUNTAS}\n` +
-            `💰 *Prêmio Total:* ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')}\n\n` +
-            `📢 @todos A primeira pergunta será enviada em instantes!`;
+        if (GRUPO_AVISOS) {
+            const mentionsAvisos = await obterMencoesGrupo(sock, GRUPO_AVISOS);
+            await sock.sendMessage(GRUPO_AVISOS, { text: msgAviso, mentions: mentionsAvisos });
+        }
 
-        await sock.sendMessage(chatJid, { text: msgInicio, mentions });
+        // Aguarda 10 minutos para enviar a 2ª mensagem no GRUPO_QUIZ
+        limparTimer(destinoQuiz);
+        timersQuiz[destinoQuiz] = setTimeout(async () => {
+            const estadoAtual = await lerJogo(destinoQuiz);
+            if (!estadoAtual || !estadoAtual.ativo) return;
 
-        limparTimer(chatJid);
-        timersQuiz[chatJid] = setTimeout(() => {
-            enviarProximaPergunta(chatJid, sock);
-        }, 5000);
+            const mentionsQuiz = await obterMencoesGrupo(sock, destinoQuiz);
+            const msgInicio =
+                `🏴‍☠️ — QUIZ DA GRAND LINE — 🏴‍☠️\n\n` +
+                `*QUIZ INICIADO!* A primeira pergunta será enviada em instantes...\n\n` +
+                `@todos`;
+
+            await sock.sendMessage(destinoQuiz, { text: msgInicio, mentions: mentionsQuiz });
+
+            timersQuiz[destinoQuiz] = setTimeout(() => {
+                enviarProximaPergunta(destinoQuiz, sock);
+            }, 5000);
+        }, TEMPO_AVISO_MS);
     } catch (err) {
         console.error('Erro ao disparar quiz:', err.message);
     }
@@ -239,6 +271,7 @@ async function dispararQuizNoGrupo(chatJid, sock) {
 
 async function handleQuizCommands(sock, m, text, from) {
     const cmd = text.trim().toLowerCase();
+    const destinoQuiz = GRUPO_QUIZ || from;
 
     if (cmd === '!iniciarquiz') {
         await dispararQuizNoGrupo(from, sock);
@@ -246,15 +279,18 @@ async function handleQuizCommands(sock, m, text, from) {
     }
 
     if (cmd === '!encerrarquiz') {
-        const jogo = await lerJogo(from);
+        const jogo = await lerJogo(destinoQuiz);
         if (jogo && jogo.ativo) {
-            await finalizarQuiz(from, sock, 'manual');
+            await finalizarQuiz(destinoQuiz, sock, 'manual');
             return true;
         }
         return false;
     }
 
-    const jogo = await lerJogo(from);
+    // Só contabiliza respostas enviadas dentro do grupo do Quiz
+    if (from !== destinoQuiz) return false;
+
+    const jogo = await lerJogo(destinoQuiz);
     if (jogo && jogo.ativo && !jogo.respondida) {
         const perguntas = jogo.perguntas || [];
         const indice = jogo.perguntaAtual || 0;
@@ -267,13 +303,13 @@ async function handleQuizCommands(sock, m, text, from) {
         const respCertaNorm = normalizarTexto(respostaCerta);
 
         if (respCertaNorm && respUsuarioNorm === respCertaNorm) {
-            limparTimer(from);
+            limparTimer(destinoQuiz);
 
             const senderId = obterJidEfetivo(m, from);
             const pontos = jogo.pontos || {};
             pontos[senderId] = (pontos[senderId] || 0) + 1;
 
-            await axios.patch(quizUrl(from), {
+            await axios.patch(quizUrl(destinoQuiz), {
                 respondida: true,
                 perguntaAtual: indice + 1,
                 [`pontos/${sanitizeKey(senderId)}`]: pontos[senderId]
@@ -282,12 +318,12 @@ async function handleQuizCommands(sock, m, text, from) {
             const tabelaPontos = await gerarTabelaPontuacao(pontos);
             const msgAcerto = `🎉 *RESPOSTA CORRETA!* @${senderId} acertou!\n\n${tabelaPontos}`;
 
-            await sock.sendMessage(from, {
+            await sock.sendMessage(destinoQuiz, {
                 text: msgAcerto,
                 mentions: [m.key.participant || m.key.remoteJid || from]
             }, { quoted: m });
 
-            timersQuiz[from] = setTimeout(() => enviarProximaPergunta(from, sock), 3000);
+            timersQuiz[destinoQuiz] = setTimeout(() => enviarProximaPergunta(destinoQuiz, sock), 3000);
             return true;
         }
     }

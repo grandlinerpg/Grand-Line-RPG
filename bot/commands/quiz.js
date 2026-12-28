@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { FIREBASE_URL, obterJidEfetivo, GRUPO_AVISOS, GRUPO_QUIZ } = require('../index');
+const { FIREBASE_URL, obterJidEfetivo, GRUPO_AVISOS, GRUPO_QUIZ_JID } = require('../index');
 
 // Apenas os timers ficam na RAM
 const timersQuiz = {};

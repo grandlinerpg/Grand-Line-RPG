@@ -65,12 +65,13 @@
 
 /* MOLDURA 3:2 LISTA */
 .item img {
-  width: 72px;
-  height: 48px;
-  object-fit: cover;
-  border-radius: 10px;
-  border: 2px solid #f6d365;
-  box-shadow: 0 0 10px rgba(246, 211, 101, 0.2), 0 3px 8px rgba(0, 0, 0, 0.65);
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
   flex-shrink: 0;
 }
 

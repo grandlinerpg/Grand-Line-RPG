@@ -80,7 +80,7 @@ function obterJidEfetivo(m, from) {
 
 module.exports = {
     FIREBASE_URL, RECOMPENSA_ARENA_SALDO, RECOMPENSA_ARENA_EXP,
-    GRUPO_COLISEU, GRUPO_QUIZ_JID, GRUPOS_ARENA, GRUPOS_PERMITIDOS,
+    GRUPO_COLISEU, GRUPO_QUIZ_JID, GRUPO_AVISOS, GRUPOS_ARENA, GRUPOS_PERMITIDOS,
     obterTemporadaAtual, obterEmojiFaccao, formatarJidPv, obterJidEfetivo, processarGanhoExp
 };
 

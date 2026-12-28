@@ -172,7 +172,7 @@ async function finalizarQuiz(chatJid, sock, motivo = '') {
                     });
                 }
 
-                textoFinal += `👤 *${nomePlayer}:* ${acertos} acerto(s) ➔ +฿ ${premioGanhado.toLocaleString('pt-BR')}\n`;
+                textoFinal += `👤 *${nomePlayer}:* +฿ ${premioGanhado.toLocaleString('pt-BR')}\n`;
             }
         } catch (e) {
             console.error('Erro ao premiar quiz:', e.message);

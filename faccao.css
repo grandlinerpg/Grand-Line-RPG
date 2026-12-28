@@ -1,7 +1,6 @@
 /* =========================
    CONTAINER
 ========================= */
-
 .faction-container {
   min-height: 100vh;
   display: flex;
@@ -11,175 +10,209 @@
 }
 
 /* CARD */
-
 .faction-card {
   width: 100%;
   max-width: 780px;
-  background: rgba(0,0,0,0.80);
-  border-radius: 15px;
+  background: linear-gradient(160deg, rgba(16, 18, 24, 0.88), rgba(8, 10, 14, 0.94));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 16px;
   padding: 30px;
-  border: 1px solid rgba(255,215,120,0.25);
-  display:flex;
-  flex-direction:column;
+  border: 1px solid rgba(246, 211, 101, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
 }
 
 /* =========================
    TITULO
 ========================= */
-
 .title-center {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  margin: 12px 0;
   font-family: 'Cinzel', serif;
-  color: #f6d365;
-  margin: 10px 0;
   font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: #f6d365;
+  text-align: center;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+
+.title-center::before,
+.title-center::after {
+  content: "";
+  flex: 1;
+  max-width: 220px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(246, 211, 101, 0.75));
+}
+
+.title-center::after {
+  background: linear-gradient(to left, transparent, rgba(246, 211, 101, 0.75));
 }
 
 /* =========================
    IMAGEM FACÇÃO
 ========================= */
-
 .faction-image {
-  display:flex;
-  justify-content:center;
-  margin-bottom:15px;
+  display: flex;
+  justify-content: center;
+  margin-bottom: 15px;
 }
 
 .faction-image img {
-  width:225px;
-  height:150px;
-  border-radius:12px;
-  border:2px solid #f6d365;
-  object-fit:cover;
+  width: 225px;
+  height: 150px;
+  border-radius: 12px;
+  border: 2px solid #f6d365;
+  box-shadow: 0 0 14px rgba(246, 211, 101, 0.25), 0 4px 12px rgba(0, 0, 0, 0.65);
+  object-fit: cover;
 }
 
 /* =========================
    NOME FACÇÃO
 ========================= */
-
 #faction-name {
-  text-align:center;
-  font-family:'Cinzel', serif;
-  color:#f6d365;
-  margin:10px 0 20px;
-  font-size:28px;
+  text-align: center;
+  font-family: 'Cinzel', serif;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  color: #f6d365;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+  margin: 10px 0 20px;
+  font-size: 28px;
 }
 
 /* =========================
    ARMAZÉM + FORÇA
 ========================= */
-
 .top-stats {
-  display:flex;
-  gap:10px;
-  margin:12px 0;
+  display: flex;
+  gap: 10px;
+  margin: 12px 0;
 }
 
 .stat-box {
-  flex:1;
-  background:rgba(255,255,255,0.05);
-  padding:12px;
-  border-radius:10px;
-  text-align:center;
-  font-family:'Cinzel', serif;
-  color:#f6d365;
+  flex: 1;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(246, 211, 101, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: 12px;
+  border-radius: 10px;
+  text-align: center;
+  font-family: 'Cinzel', serif;
+  color: #f6d365;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.stat-box:hover {
+  border-color: rgba(246, 211, 101, 0.42);
 }
 
 .stat-box span {
-  color:#ffe6a7;
-  font-weight:bold;
-}
-
-/* =========================
-   MEMBROS
-========================= */
-
-#members-list {
-  display:flex;
-  flex-direction:column;
-  gap:10px;
-  margin-top:20px;
-}
-
-#members-list div {
-  background:rgba(255,255,255,0.04);
-  padding:12px;
-  border-radius:10px;
-  color:#f6d365;
-  font-family:'Cinzel', serif;
+  color: #fff4d6;
+  font-weight: 700;
 }
 
 /* =========================
    LINHA
 ========================= */
-
 hr {
-  border:none;
-  border-top:1px solid rgba(255,215,120,0.25);
-  margin:20px 0;
+  border: none;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(246, 211, 101, 0.45), transparent);
+  margin: 20px 0;
+}
+
+/* =========================
+   MEMBROS
+========================= */
+#members-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+#members-list div {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(246, 211, 101, 0.14);
+  border-left: 2px solid rgba(246, 211, 101, 0.55);
+  padding: 12px;
+  border-radius: 10px;
+  color: #e6c667;
+  font-family: 'Cinzel', serif;
+}
+
+.member-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(246, 211, 101, 0.14);
+  border-left: 2px solid rgba(246, 211, 101, 0.55);
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #fff4d6;
+  font-family: 'Cinzel', serif;
+  cursor: pointer;
+  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.member-card:hover {
+  transform: scale(1.02);
+  border-color: rgba(246, 211, 101, 0.42);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.member-card img {
+  width: 50px;
+  height: 50px;
+  border-radius: 8px;
+  border: 1px solid #f6d365;
+  box-shadow: 0 0 8px rgba(246, 211, 101, 0.2), 0 2px 6px rgba(0, 0, 0, 0.6);
+  object-fit: cover;
 }
 
 /* =========================
    MOBILE
 ========================= */
-
-@media(max-width:700px) {
-
-
+@media (max-width: 700px) {
   .faction-container {
-    min-height:100dvh;
-    padding:0;
+    min-height: 100dvh;
+    padding: 0;
   }
 
-
   .faction-card {
-    width:100%;
-    max-width:none;
-    min-height:100dvh;
-    padding:20px;
-    border-radius:0;
-    border:none;
+    width: 100%;
+    max-width: none;
+    min-height: 100dvh;
+    box-sizing: border-box;
+    padding: 20px;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  .title-center::before,
+  .title-center::after {
+    max-width: 30%;
   }
 
   .faction-image img {
-    width:180px;
-    height:120px;
+    width: 180px;
+    height: 120px;
   }
 
   #faction-name {
-    font-size:24px;
+    font-size: 24px;
   }
 
   .top-stats {
-    flex-direction:row;
+    flex-direction: row;
   }
-}
-
-/* =========================
-   IMAGEM
-========================= */
-
-.member-card {
-  display:flex;
-  align-items:center;
-  gap:12px;
-  background:rgba(255,255,255,0.04);
-  padding:10px;
-  border-radius:10px;
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  cursor: pointer;
-  transition: transform 0.2s ease;
-}
-
-.member-card:hover {
-  transform: scale(1.02);
-}
-
-.member-card img {
-  width:50px;
-  height:50px;
-  border-radius:8px;
-  border:1px solid #f6d365;
-  object-fit:cover;
 }

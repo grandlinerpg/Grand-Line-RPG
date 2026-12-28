@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { FIREBASE_URL, obterJidEfetivo } = require('../index');
+const { FIREBASE_URL } = require('../index');
 
 async function handleVincularCommands(sock, m, text, from) {
     if (text.startsWith('!vincular')) {
@@ -66,8 +66,36 @@ async function handleVincularCommands(sock, m, text, from) {
                 return true;
             }
 
-            // Resgata o LID diretamente da mensagem capturada pelo bot
-            const lidResgatado = obterJidEfetivo(m, from);
+            // 1. Procura o @lid real diretamente nos metadados da mensagem
+            const candidatosJid = [
+                m.key?.participant,
+                m.key?.participantAlt,
+                m.key?.remoteJid,
+                m.key?.remoteJidAlt
+            ].filter(Boolean);
+
+            let lidBruto = candidatosJid.find(jid => jid.endsWith('@lid'));
+
+            // 2. Fallback: se não veio direto na mensagem, tenta buscar no lidMapping do Baileys
+            if (!lidBruto && sock?.signalRepository?.lidMapping?.getLIDForPN) {
+                const jidNumero = candidatosJid.find(jid => jid.endsWith('@s.whatsapp.net'));
+                if (jidNumero) {
+                    try {
+                        lidBruto = await sock.signalRepository.lidMapping.getLIDForPN(jidNumero);
+                    } catch (_) {}
+                }
+            }
+
+            if (!lidBruto) {
+                await sock.sendMessage(from, {
+                    text: '❌ Não foi possível identificar o seu *LID* nesta mensagem. Tente enviar o comando novamente dentro de um grupo.'
+                }, { quoted: m });
+                return true;
+            }
+
+            // Remove o ":XX" (dispositivo) e o "@lid", salvando apenas os números do LID
+            // (Se o seu bot precisar do "@lid" no final, troque a linha abaixo por: lidBruto.replace(/:\d+@/, '@'))
+            const lidResgatado = lidBruto.split('@')[0].split(':')[0];
 
             // Salva no Firebase: LID resgatado pelo bot e n enviado pelo jogador
             await axios.patch(`${FIREBASE_URL}/players/${targetUid}/number.json`, {

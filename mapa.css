@@ -186,14 +186,6 @@
   align-items: flex-end;
 }
 
-.label-forca {
-  font-family: 'Cinzel', serif;
-  font-size: 0.65rem;
-  letter-spacing: 1.5px;
-  color: #e6c667;
-  font-weight: 700;
-}
-
 .valor-forca {
   font-family: 'Cinzel', serif;
   font-size: 1.1rem;

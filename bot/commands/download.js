@@ -2,7 +2,7 @@ const MSG_ANDROID = `📥 *DOWNLOAD — ANDROID* 📥
 
 Baixe o aplicativo oficial do RPG para jogar em tela cheia, sem barra do navegador e com acesso mais rápido!
 
-https://github.com/grandlinerpg/Grand-Line-RPG/releases/latest/download/GL.RPG.apk
+https://github.com/grandlinerpg/Grand-Line-RPG/releases/latest/download/GLRPG.apk
 
 1. Clique no link acima para baixar o arquivo *GL.RPG.apk* (~3,5 MB).
 2. Abra o arquivo baixado no celular.

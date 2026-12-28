@@ -234,7 +234,7 @@ async function dispararQuizNoGrupo(chatJid, sock) {
             `🏴‍☠️ *— QUIZ DA GRAND LINE —* 🏴‍☠️\n\n` +
             `⏰️ O Quiz da Grand Line vai começar em 10 minutos!\n\n` +
             `> Total de Perguntas: ${QTD_PERGUNTAS}\n` +
-            `> Prêmio Total: ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')}\n\n\n` +
+            `> Prêmio Total: ฿ ${PREMIO_TOTAL.toLocaleString('pt-BR')}\n\n` +
             `1. Você tem 30 segundos para responder cada uma.\n` +
             `2. Quem enviar a resposta correta primeiro leva o ponto.\n` +
             `3. Não precisa se preocupar com acentos ou letras maiúsculas.\n` +

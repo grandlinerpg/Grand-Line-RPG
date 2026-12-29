@@ -102,8 +102,7 @@ async function iniciarRodada(chatJid, sock) {
         `1️⃣ *Norte* ➔ \`!ir norte\` (ou \`!ir 1\`)\n` +
         `2️⃣ *Sul* ➔ \`!ir sul\` (ou \`!ir 2\`)\n` +
         `3️⃣ *Leste* ➔ \`!ir leste\` (ou \`!ir 3\`)\n` +
-        `4️⃣ *Oeste* ➔ \`!ir oeste\` (ou \`!ir 4\`)\n\n` +
-        `⏳ *Tempo da rodada:* 1 minuto!`;
+        `4️⃣ *Oeste* ➔ \`!ir oeste\` (ou \`!ir 4\`)`;
 
     await sock.sendMessage(chatJid, { text: msgRodada });
 

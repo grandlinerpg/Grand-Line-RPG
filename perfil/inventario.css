@@ -1,7 +1,6 @@
 /* =========================
-   MODAIS (HIERARQUIA CORRETA)
+   BASE DOS MODAIS (OVERLAY)
 ========================= */
-
 .inventory-modal,
 .market-modal,
 .item-modal,
@@ -11,122 +10,127 @@
 #sell-modal,
 #confirm-modal,
 #result-modal,
-#skill-result-modal{
-  position:fixed;
-  inset:0;
-  background:rgba(0,0,0,0.7);
-  display:none;
-  justify-content:center;
-  align-items:center;
+#skill-result-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: none;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  box-sizing: border-box;
 }
 
-.inventory-modal{
-  z-index:1000;
-}
-
-.market-modal{
-  z-index:2000;
-}
-
-.item-modal{
-  z-index:3000;
-}
-
+/* Hierarquia Z-Index */
+.inventory-modal { z-index: 1000; }
+.market-modal { z-index: 2000; }
+.item-modal { z-index: 3000; }
+#result-modal { z-index: 6000; }
 #sell-modal,
 #confirm-modal,
-#result-modal,
-#skill-result-modal{
-  z-index: 9999;
+#skill-result-modal { z-index: 9999; }
+#buy-confirm-modal,
+#confirm-skill-modal { z-index: 99999; }
+#message-modal { z-index: 999999; }
+
+@keyframes modalFadeIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* =========================
-   JANELA
+   JANELA PADRÃO
 ========================= */
-
 .inventory-window,
 .item-window,
 .skills-window,
 .attributes-window,
-.points-window{
-  width:90%;
-  max-width:500px;
-  background:rgba(10,10,10,0.96);
-  border:1px solid rgba(255,215,120,0.2);
-  border-radius:16px;
-  padding:22px 22px 15px;
-  position:relative;
-  margin:auto;
-  overflow:hidden;
+.points-window {
+  width: 100%;
+  max-width: 480px;
+  background: linear-gradient(180deg, rgba(22, 22, 26, 0.98) 0%, rgba(10, 10, 12, 0.98) 100%);
+  border: 1px solid rgba(246, 211, 101, 0.28);
+  border-radius: 16px;
+  padding: 22px 20px 18px;
+  position: relative;
+  margin: auto;
+  overflow: hidden;
+  box-sizing: border-box;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(246, 211, 101, 0.14);
+  animation: modalFadeIn 0.2s ease-out;
 }
 
 #confirm-modal .item-window,
 #result-modal .item-window,
 #confirm-skill-modal .item-window,
-#skill-result-modal .item-window{
-  max-width: 400px;
+#skill-result-modal .item-window,
+#market-confirm-modal .item-window,
+#market-success-modal .item-window,
+#message-modal .item-window {
+  max-width: 390px;
   text-align: center;
 }
 
 #sell-modal .item-window {
-  max-width: 400px;
+  max-width: 390px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-#market-confirm-modal .item-window,
-#market-success-modal .item-window,
-#message-modal .item-window{
-  max-width:400px;
-}
-
 /* =========================
-   HEADER
+   CABEÇALHO E BOTÃO FECHAR
 ========================= */
-
 .inventory-header,
 .skills-header,
-.window-top{
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  margin-bottom:18px;
+.window-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, transparent, rgba(246, 211, 101, 0.35), transparent) 1;
 }
 
 .inventory-header h2,
 .skills-header h2,
-.window-top h1{
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  text-align:center;
-  margin:0;
-  line-height:1;
-  font-size:26px;
+.window-top h1 {
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  text-align: center;
+  margin: 0;
+  line-height: 1.1;
+  font-size: 22px;
+  letter-spacing: 2px;
+  text-shadow: 0 2px 10px rgba(246, 211, 101, 0.2);
 }
-
-/* =========================
-   BOTÃO X (CORRIGIDO)
-========================= */
 
 .inventory-close-btn,
 .close-item-x,
 .close-skills,
 #close-ficha,
 .distribuir-close-btn,
-.attributes-close-btn{
-  position:absolute;
-  top:10px;
-  right:15px;
-  background:none;
-  border:none;
-  padding:0;
-  width:auto;
-  height:auto;
-  color:#f6d365;
-  font-size:30px;
-  line-height:1;
-  cursor:pointer;
-  transition:0.3s;
+.attributes-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(246, 211, 101, 0.15);
+  border-radius: 8px;
+  padding: 0;
+  color: #f6d365;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: 0.2s ease;
 }
 
 .inventory-close-btn:hover,
@@ -134,380 +138,189 @@
 .close-skills:hover,
 #close-ficha:hover,
 .distribuir-close-btn:hover,
-.attributes-close-btn:hover{
-  transform:scale(1.1);
-  color:#fff;
+.attributes-close-btn:hover {
+  background: rgba(246, 211, 101, 0.15);
+  border-color: rgba(246, 211, 101, 0.5);
+  color: #fff;
 }
 
 /* =========================
-   LISTA INVENTÁRIO
+   LISTAS E SCROLLBAR
 ========================= */
-
 .inventory-list,
 .skills-list,
 #market-list,
-#market-skills-list{
-  display:flex;
-  flex-direction:column;
-  gap:8px;
-  height:356px;
-  overflow-y:auto;   
-  overflow-x:hidden;
+#market-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 356px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  box-sizing: border-box;
 }
 
-#market-list{
-  height:400px;
-  box-sizing:border-box;
+#market-list {
+  height: 400px;
 }
 
-#market-list{
-  height:400px;
+#atividades-list {
+  height: auto;
+  min-height: 150px;
+  max-height: 356px;
 }
 
 .inventory-list::-webkit-scrollbar,
 .skills-list::-webkit-scrollbar,
-#market-skills-list::-webkit-scrollbar{
-  width:6px;
+#market-list::-webkit-scrollbar,
+#market-skills-list::-webkit-scrollbar {
+  width: 5px;
 }
 
 .inventory-list::-webkit-scrollbar-track,
 .skills-list::-webkit-scrollbar-track,
-#market-skills-list::-webkit-scrollbar-track{
-  background:transparent;
+#market-list::-webkit-scrollbar-track,
+#market-skills-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 999px;
 }
 
 .inventory-list::-webkit-scrollbar-thumb,
 .skills-list::-webkit-scrollbar-thumb,
-#market-skills-list::-webkit-scrollbar-thumb{
-  background:rgba(246,211,101,0.25);
-  border-radius:999px;
+#market-list::-webkit-scrollbar-thumb,
+#market-skills-list::-webkit-scrollbar-thumb {
+  background: rgba(246, 211, 101, 0.28);
+  border-radius: 999px;
 }
 
 .inventory-list::-webkit-scrollbar-thumb:hover,
 .skills-list::-webkit-scrollbar-thumb:hover,
-#market-skills-list::-webkit-scrollbar-thumb:hover{
-  background:rgba(246,211,101,0.45);
+#market-list::-webkit-scrollbar-thumb:hover,
+#market-skills-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(246, 211, 101, 0.55);
 }
 
-/* ITEM */
+/* =========================
+   CARDS DE ITEM NA LISTA
+========================= */
 .inventory-item,
-.skill-item{
-  background:rgba(255,255,255,0.05);
-  border:1px solid rgba(255,215,120,0.15);
-  border-radius:10px;
-  height:44px;
-  flex: 0 0 auto;   
-  padding:0 12px;
-  cursor:pointer;
-  transition:0.2s;
-  display:flex;
-  align-items:center;
+.skill-item {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(246, 211, 101, 0.14);
+  border-radius: 10px;
+  min-height: 46px;
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
 }
 
 .inventory-item:hover,
-.skill-item:hover{
-  transform:scale(1.01);
+.skill-item:hover {
+  background: rgba(246, 211, 101, 0.08);
+  border-color: rgba(246, 211, 101, 0.45);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
-.inventory-item-top{
-  display:flex;
-  align-items:center;
-  gap:10px;
-  width:100%;
+.inventory-item-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
 }
 
-.inventory-emoji{
-  font-size:22px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
+.inventory-emoji {
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-/* 🔥 IMAGEM DO ITEM NA LISTA */
-.inventory-item-img{
-  width:26px;
-  height:26px;
-  object-fit:contain;
-  display:block;
+.inventory-item-img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
 }
 
-.inventory-text{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  min-width:0;
+.inventory-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.inventory-name-qty{
-  display:flex;
-  align-items:center;
-  gap:6px;
-  min-width:0;
-  max-width:100%;
+.inventory-name-qty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.inventory-name{
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  font-size:12px;
-  white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis;
-  min-width:0;
+.inventory-name {
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
-.inventory-qty{
-  flex-shrink:0;
-  width:20px;
-  height:20px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  border-radius:50%;
-  background:rgba(246,211,101,0.15);
-  border:1px solid rgba(246,211,101,0.4);
-  color:#f6d365;
-  font-size:11px;
-  font-weight:bold;
+.inventory-qty {
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgba(246, 211, 101, 0.14);
+  border: 1px solid rgba(246, 211, 101, 0.38);
+  color: #f6d365;
+  font-size: 11px;
+  font-weight: bold;
+  box-sizing: border-box;
 }
 
-
-/* =========================
-   ITEM ABERTO
-========================= */
-
-.item-top{
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  text-align:center;
-  gap:15px;
-}
-
-.item-emoji{
-  font-size:70px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-}
-
-/* 🔥 IMAGEM NO ITEM ABERTO */
-.item-open-img{
-  width:100px;
-  height:100px;
-  object-fit:contain;
-  display:block;
-}
-
-.item-info{
-  text-align:center;
-}
-
-.item-info h2{
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  margin:0;
-  padding:0 20px;
-  line-height:1.2;
-  word-break:break-word;
-}
-
-@media(max-width:700px){
-
-  .item-info h2{
-    font-size:24px;
-  }
-
-}
-
-.item-top p{
-  font-size: 14px;
-  line-height: 1.5;
-  color: #ddd;
-  text-align: center;
-  margin: 0;
-  padding: 0 10px;
-  opacity: 0.95;
-}
-
-/* =========================
-   BOTÕES ITEM
-========================= */
-
-.item-actions{
-  display:flex;
-  width:100%;
-  gap:10px;
-  margin-top:12px;
-}
-
-.item-actions button{
-  flex:1;
-  padding:12px;
-  border:1px solid rgba(246,211,101,.25);
-  border-radius:10px;
-  background:rgba(255,255,255,.04);
-  color:#f6d365;
-  font-family:'Cinzel',serif;
-  font-size:14px;
-  cursor:pointer;
-  transition:.25s ease;
-}
-
-.item-actions button:hover{
-  background:rgba(246,211,101,.12);
-  border-color:rgba(246,211,101,.7);
-  color:#fff;
-  transform:translateY(-1px);
-  box-shadow:0 0 12px rgba(246,211,101,.18);
-}
-
-#sell-modal .item-actions,
-#ficha-modal .item-actions{
-  margin-top:0px;
-}
-
-#confirm-modal .item-actions,
-#market-confirm-modal .item-actions,
-#market-sucess-modal .item-actions,
-#messsage-modal .item-actions,
-#result-modal .item-actions{
-  margin-top:20px;
-}
-
-/* =========================
-   FILTRO
-========================= */
-
-.market-filter{
-  margin-bottom:16px;
-}
-
-#market-category,
-#skills-category,
-#market-skills-category{
-  width:100%;
-  padding:10px 12px;
-  border-radius:10px;
-  border:1px solid rgba(246,211,101,.2);
-  background:rgba(20,20,20,.95);
-  color:#f6d365;
-  font-family:'Cinzel',serif;
-  font-size:14px;
-  outline:none;
-}
-
-@media(max-width:700px){
-
-  .market-filter{
-    margin-bottom:12px;
-  }
-
-  #market-category{
-    font-size:13px;
-    padding:9px 10px;
-  }
-
-}
-
-/* =========================
-   RODAPÉ INVENTÁRIO
-========================= */
-
-.inventory-footer{
-  margin-top:15px;
-  padding-top:15px;
-  border-top:1px solid rgba(255,215,120,0.15);
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:15px;
-}
-
-#inventory-saldo{
-  margin-top:4px;
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  font-size:18px;
-  font-weight:700;
-  letter-spacing:1px;
-}
-
-.inventory-saldo{
-  display:flex;
-  flex-direction:column;
-  align-items:flex-start;
-}
-
-.inventory-saldo div:first-child{
-  font-family:'Cinzel', serif;
-  font-size:11px;
-  color:#aaa;
-  letter-spacing:2px;
-  text-transform:uppercase;
-  text-align:center;
-  margin-bottom:2px;
-}
-
-.market-btn{
-  min-width:110px;
-  padding:10px 12px;
-  border-radius:10px;
-  cursor:pointer;
-  background:linear-gradient(
-    to bottom,
-    #8f1408,
-    #5e0800
-  );
-  border:1px solid rgba(246,211,101,0.2);
-  color:#f6d365;
-  font-family:'Cinzel', serif;
-  font-size:12px;
-  font-weight:bold;
-  transition:.2s;
-}
-
-.market-btn:hover{
-  transform:scale(1.02);
-}
-
-/* =========================
-   PREÇO E QUANTIDADE'
-========================= */
-
+/* Ajustes específicos de Mercado e Atividades na lista */
 #market-list .inventory-text,
-#atividades-list .inventory-text{
-  flex:1;
+#atividades-list .inventory-text {
+  flex: 1;
 }
 
 #market-list .inventory-name-qty,
-#atividades-list .inventory-name-qty{
-  width:100%;
+#atividades-list .inventory-name-qty {
+  width: 100%;
+  justify-content: space-between;
 }
 
 #market-list .inventory-name,
-#atividades-list .inventory-name{
-  flex:1;
+#atividades-list .inventory-name {
+  flex: 1;
 }
 
-#market-list .inventory-qty{
-  margin-left:auto;
-  width:auto;
-  height:auto;
-  background:none;
-  border:none;
-  padding:0;
-  font-family:'Cinzel', serif;
-  font-size:13px;
-}
-
-#atividades-list .inventory-name-qty {
-  justify-content: space-between;
+#market-list .inventory-qty {
+  margin-left: auto;
+  height: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: 'Cinzel', serif;
+  font-size: 13px;
 }
 
 #atividades-list .inventory-qty {
   margin-left: auto;
-  width: auto;
   height: auto;
   min-width: 34px;
   padding: 4px 10px;
@@ -515,57 +328,148 @@
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(246, 211, 101, 0.35);
   color: #f6d365;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: bold;
   letter-spacing: 0.5px;
 }
 
 /* =========================
-   SCROLL DO MERCADO
+   MODAL DE ITEM / DETALHES
 ========================= */
-
-.price-box{
-  flex:1;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  background:rgba(0,0,0,0.6);
-  border:1px solid rgba(246,211,101,0.3);
-  color:#f6d365;
-  padding:12px;
-  border-radius:10px;
-  font-family:'Cinzel', serif;
-  font-size:14px;
-  font-weight:bold;
+.item-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
 }
 
-.market-buy-quantity{
-  display:flex;
-  align-items:center;
-  gap:10px;
-  margin-top:0px;
-  margin-right:8px;
+.item-emoji {
+  font-size: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5));
+}
+
+.item-open-img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5));
+}
+
+.item-info {
+  text-align: center;
+}
+
+.item-info h2 {
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  font-size: 20px;
+  letter-spacing: 1px;
+  margin: 0;
+  padding: 0 28px;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.item-top p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #d6d6d6;
+  text-align: center;
+  margin: 0;
+  padding: 0 8px;
+}
+
+.message-text {
+  text-align: center;
+  color: #d6d6d6;
+  line-height: 1.5;
+  margin: 10px 0 20px;
 }
 
 /* =========================
-   CONFIRMAÇÃO COMPRA
+   BOTÕES DE AÇÃO
 ========================= */
-
-#buy-confirm-modal{
-  z-index: 99999;
+.item-actions {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  margin-top: 18px;
 }
 
-#confirm-skill-modal{
-  z-index: 99999;
+.item-actions button {
+  flex: 1;
+  padding: 11px 14px;
+  border: 1px solid rgba(246, 211, 101, 0.3);
+  border-radius: 10px;
+  background: rgba(246, 211, 101, 0.08);
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: 0.2s ease;
 }
 
-#result-modal{
-  z-index: 6000;
+.item-actions button:hover {
+  background: rgba(246, 211, 101, 0.18);
+  border-color: rgba(246, 211, 101, 0.75);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(246, 211, 101, 0.2);
+}
+
+.item-actions button:active {
+  transform: scale(0.98);
+}
+
+#sell-modal .item-actions,
+#ficha-modal .item-actions {
+  margin-top: 4px;
+}
+
+#confirm-modal .item-actions,
+#market-confirm-modal .item-actions,
+#market-success-modal .item-actions,
+#message-modal .item-actions,
+#result-modal .item-actions {
+  margin-top: 20px;
 }
 
 /* =========================
-   MODAL DE VENDA
+   FILTROS E INPUTS
 ========================= */
+.market-filter {
+  margin-bottom: 14px;
+}
+
+#market-category,
+#skills-category,
+#market-skills-category {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 211, 101, 0.25);
+  background: rgba(18, 18, 22, 0.95);
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  font-size: 13px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  box-sizing: border-box;
+}
+
+#market-category:focus,
+#skills-category:focus,
+#market-skills-category:focus {
+  border-color: rgba(246, 211, 101, 0.7);
+  box-shadow: 0 0 10px rgba(246, 211, 101, 0.18);
+}
 
 .sell-min-price {
   font-size: 13px;
@@ -573,28 +477,59 @@
   text-align: center;
 }
 
-/* INPUT */
 #sell-price-input,
-#sell-qty-input{
+#sell-qty-input {
   width: 100%;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.4);
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(246, 211, 101, 0.2);
+  background: rgba(0, 0, 0, 0.45);
   color: #fff;
   outline: none;
   font-size: 14px;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease;
 }
 
-#market-quantity-select{
-  width:60px;
-  height:42px;
-  text-align:center;
-  background: #1a1a1a;
+#sell-price-input:focus,
+#sell-qty-input:focus {
+  border-color: rgba(246, 211, 101, 0.65);
+}
+
+/* =========================
+   PREÇO E QUANTIDADE (MERCADO)
+========================= */
+.price-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(246, 211, 101, 0.32);
   color: #f6d365;
-  border: 1px solid rgba(246, 211, 101, 0.4);
-  border-radius: 8px;
-  padding: 6px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-family: 'Cinzel', serif;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.market-buy-quantity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+#market-quantity-select {
+  width: 66px;
+  height: 42px;
+  text-align: center;
+  background: #16161a;
+  color: #f6d365;
+  border: 1px solid rgba(246, 211, 101, 0.38);
+  border-radius: 10px;
+  padding: 6px 8px;
   font-size: 14px;
   font-family: 'Cinzel', serif;
   cursor: pointer;
@@ -602,28 +537,105 @@
   transition: 0.2s ease;
 }
 
-#market-quantity-select:hover {
-  border-color: #f6d365;
-  box-shadow: 0 0 8px rgba(246, 211, 101, 0.3);
-}
-
+#market-quantity-select:hover,
 #market-quantity-select:focus {
   border-color: #f6d365;
-  box-shadow: 0 0 10px rgba(246, 211, 101, 0.5);
+  box-shadow: 0 0 10px rgba(246, 211, 101, 0.3);
 }
 
 #market-quantity-select option {
-  background: #1a1a1a;
+  background: #16161a;
   color: #fff;
 }
 
-.message-text{
-  text-align:center;
-  color:#ddd;
-  line-height:1.5;
-  margin:10px 0 20px;
+/* =========================
+   RODAPÉ DO INVENTÁRIO
+========================= */
+.inventory-footer {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(246, 211, 101, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
 }
 
-#message-modal {
-  z-index: 999999;
+.inventory-saldo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.inventory-saldo div:first-child {
+  font-family: 'Cinzel', serif;
+  font-size: 10px;
+  color: #aaa;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+#inventory-saldo {
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.market-btn {
+  min-width: 120px;
+  padding: 11px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+  background: linear-gradient(180deg, #a61c0e 0%, #6b0c03 100%);
+  border: 1px solid rgba(246, 211, 101, 0.35);
+  color: #f6d365;
+  font-family: 'Cinzel', serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  transition: 0.2s ease;
+}
+
+.market-btn:hover {
+  filter: brightness(1.12);
+  border-color: rgba(246, 211, 101, 0.7);
+  box-shadow: 0 0 14px rgba(166, 28, 14, 0.45);
+}
+
+.market-btn:active {
+  transform: scale(0.98);
+}
+
+/* =========================
+   MOBILE
+========================= */
+@media (max-width: 700px) {
+  .inventory-window,
+  .item-window,
+  .skills-window,
+  .attributes-window,
+  .points-window {
+    padding: 18px 16px 15px;
+  }
+
+  .inventory-header h2,
+  .skills-header h2,
+  .window-top h1,
+  .item-info h2 {
+    font-size: 20px;
+  }
+
+  .market-filter {
+    margin-bottom: 12px;
+  }
+
+  #market-category,
+  #skills-category,
+  #market-skills-category {
+    font-size: 13px;
+    padding: 9px 10px;
+  }
 }

@@ -201,7 +201,7 @@ async function handleDesafiosCommands(sock, m, text, from) {
 
         if (posDesafiante < posDesafiado) {
             return await sock.sendMessage(from, { 
-                text: '❌ Na Arena só é permitido desafiar jogadores que estão acima de você no ranking!\nPara desafiar jogadores abaixo de sua posição, utilize o Coliseu (*!desafiarcoliseu @jogador*).' 
+                text: '❌ Na Arena só é permitido desafiar jogadores que estão acima de você no ranking!' 
             }, { quoted: m });
         }
 

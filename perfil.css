@@ -69,13 +69,23 @@
 }
 
 /* IMAGEM */
+
 .char-image img {
-  width: 135px;
-  height: 135px;
-  border-radius: 12px;
-  border: 2px solid #f6d365;
-  box-shadow: 0 0 14px rgba(246, 211, 101, 0.25), 0 4px 12px rgba(0, 0, 0, 0.65);
+  width: 86%;
+  height: 86%;
+  border-radius: 8px;
   object-fit: cover;
+  display: block;
+}
+
+.char-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("https://res.cloudinary.com/djh45admn/image/upload/v1798518864/moldura1.png") center / contain no-repeat;
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.7));
 }
 
 /* INFO */

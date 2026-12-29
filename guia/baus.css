@@ -1,138 +1,120 @@
-/* CONTAINER */
-
-.guide-container{
-  width:100%;
-  max-width:1200px;
-  margin:auto;
-  display:grid;
-  grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));
-  gap:25px;
-  padding:20px 20px 60px;
+/* =========================
+   BAÚS - COMPLEMENTO DO GUIA
+========================= */
+.guide-container {
+  max-width: 1120px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
 }
 
-/* CARD */
-
-.guide-card{
-  background:rgba(0,0,0,0.45);
-  border:1px solid rgba(255,215,120,0.2);
-  border-radius:20px;
-  padding:28px;
-  backdrop-filter:blur(6px);
-  transition:0.3s;
-  box-shadow:0 8px 20px rgba(0,0,0,0.35);
+.guide-card {
+  align-items: center;
+  text-align: center;
+  padding: 26px 22px;
 }
 
-.guide-card:hover{
-  transform:translateY(-3px);
-  border-color:#f6d365;
+.legendary-card {
+  border-color: rgba(246, 211, 101, 0.55);
+  border-left: 3px solid #f6d365;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.7), 0 0 18px rgba(246, 211, 101, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.legendary-card{
-  border-color:rgba(255,215,120,0.45);
-  box-shadow:
-    0 0 20px rgba(255,215,120,0.12),
-    0 8px 20px rgba(0,0,0,0.35);
+.legendary-card:hover {
+  border-color: #ffe89e;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.78), 0 0 24px rgba(246, 211, 101, 0.28);
 }
 
-/* ÍCONE */
-
-.chest-icon{
-  font-size:60px;
-  margin-bottom:16px;
-  text-align:center;
+/* ÍCONE DO BAÚ */
+.chest-icon {
+  font-size: 56px;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
 }
 
-.chest-icon img{
-  width:120px;
-  height:auto;
-  object-fit:contain;
-  filter:drop-shadow(0 0 12px rgba(255,215,120,0.18));
+.chest-icon img {
+  width: 112px;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 10px rgba(246, 211, 101, 0.18));
 }
 
-/* TITULO */
-
-.guide-card h2{
-  text-align:center;
-  font-family:'Cinzel', serif;
-  font-size:28px;
-  color:#f6d365;
-  margin-bottom:15px;
+/* TÍTULO E DESCRIÇÃO */
+.guide-card h2 {
+  font-family: 'Cinzel', serif;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #f6d365;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  margin-bottom: 10px;
 }
 
-/* TEXTO */
-
-.guide-card p{
-  text-align:center;
-  color:#ddd;
-  line-height:1.7;
-  margin-bottom:22px;
+.guide-card p {
+  color: #fff4d6;
+  opacity: 0.85;
+  font-size: 14px;
+  line-height: 1.6;
+  margin-bottom: 20px;
 }
 
 /* RECOMPENSAS */
-
-.reward-list{
-  display:flex;
-  flex-direction:column;
-  gap:12px;
+.reward-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: auto;
 }
 
-.reward{
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  background:rgba(255,255,255,0.04);
-  border-radius:12px;
-  padding:12px 15px;
-  color:#f3e1b4;
-  font-size:15px;
+.reward {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(246, 211, 101, 0.16);
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: #fff4d6;
+  font-size: 14px;
+  text-align: left;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.2s ease, background 0.2s ease;
 }
 
-.reward b{
-  color:#f6d365;
+.reward:hover {
+  border-color: rgba(246, 211, 101, 0.42);
+  background: rgba(255, 255, 255, 0.07);
 }
 
-/* FORMAS DE OBTER */
-
-.obtain-section{
-  width:100%;
-  max-width:1000px;
-  margin:auto;
-  padding:0 20px 70px;
+.reward b {
+  font-family: 'Cinzel', serif;
+  color: #f6d365;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: 0 0 8px rgba(246, 211, 101, 0.25);
 }
 
-.obtain-section h2{
-  text-align:center;
-  font-family:'Cinzel', serif;
-  font-size:36px;
-  color:#f6d365;
-  margin-bottom:25px;
-  text-shadow:2px 2px 6px rgba(0,0,0,0.8);
-}
-
-.obtain-box{
-  background:rgba(0,0,0,0.45);
-  border:1px solid rgba(255,215,120,0.2);
-  border-radius:18px;
-  padding:30px;
-  backdrop-filter:blur(6px);
-  box-shadow:0 8px 20px rgba(0,0,0,0.35);
-}
-
-.obtain-box p{
-  color:#ddd;
-  line-height:1.8;
-  margin-bottom:14px;
-  font-size:16px;
-}
-
-.obtain-box p:last-child{
-  margin-bottom:0;
-}
-
-/* RESPONSIVO */
-
-@media(max-width:700px){
-
-  .guide-card h2{
-    font-size:24px;
+/* =========================
+   MOBILE
+========================= */
+@media (max-width: 700px) {
+  .guide-card {
+    padding: 20px 16px;
   }
+
+  .chest-icon img {
+    width: 96px;
+  }
+
+  .guide-card h2 {
+    font-size: 20px;
+  }
+
+  .reward {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+}

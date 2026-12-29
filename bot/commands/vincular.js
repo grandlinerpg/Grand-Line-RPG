@@ -8,8 +8,8 @@ async function handleVincularCommands(sock, m, text, from) {
         if (args.length === 0) {
             const msgAjuda = `❌ *Uso incorreto do comando!*\n\n` +
                              `📌 *Como usar:*\n` +
-                             `• \`!vincular <NOME_DO_PERSONAGEM> <NUMERO>\`\n\n` +
-                             `💡 *Exemplo:* \`!vincular Luffy 5511999998888\``;
+                             `• !vincular <PERSONAGEM> <NUMERO>\n\n` +
+                             `💡 *Exemplo:* !vincular Luffy 5511999998888`;
             await sock.sendMessage(from, { text: msgAjuda }, { quoted: m });
             return true;
         }
@@ -28,7 +28,7 @@ async function handleVincularCommands(sock, m, text, from) {
         if (!buscaNome || !numeroLimpo) {
             const msgErroFormato = `❌ *Informações incompletas!*\n\n` +
                                    `Você precisa informar o *Nome do Personagem* e o seu *Número com DDD*.\n\n` +
-                                   `💡 *Exemplo:* \`!vincular Luffy 5511999998888\``;
+                                   `💡 *Exemplo:* !vincular Luffy 5511999998888`;
             await sock.sendMessage(from, { text: msgErroFormato }, { quoted: m });
             return true;
         }
@@ -105,7 +105,7 @@ async function handleVincularCommands(sock, m, text, from) {
 
             const msgSucesso = `✅ *VINCULAÇÃO CONCLUÍDA COM SUCESSO!*\n\n` +
                                `👤 *Personagem:* ${nomeChar}\n` +
-                               `📱 *Número (n):* \`${numeroLimpo}\`\n` +
+                               `📱 *Número:* \`${numeroLimpo}\`\n` +
                                `🔑 *LID:* \`${lidResgatado}\``;
 
             await sock.sendMessage(from, { text: msgSucesso }, { quoted: m });

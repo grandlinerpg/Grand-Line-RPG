@@ -116,6 +116,41 @@ async function handleVincularCommands(sock, m, text, from) {
         return true;
     }
 
+    if (text.trim() === '!teste') {
+        const candidatosJid = [
+            m.key?.participant,
+            m.key?.participantAlt,
+            m.key?.remoteJid,
+            m.key?.remoteJidAlt
+        ].filter(Boolean);
+
+        let numeroBruto = candidatosJid.find(jid => jid.endsWith('@s.whatsapp.net'));
+        let lidBruto = candidatosJid.find(jid => jid.endsWith('@lid'));
+
+        // Fallback pelo lidMapping do Baileys caso algum dos dois não venha direto na mensagem
+        if (!lidBruto && numeroBruto && sock?.signalRepository?.lidMapping?.getLIDForPN) {
+            try {
+                lidBruto = await sock.signalRepository.lidMapping.getLIDForPN(numeroBruto);
+            } catch (_) {}
+        }
+
+        if (!numeroBruto && lidBruto && sock?.signalRepository?.lidMapping?.getPNForLID) {
+            try {
+                numeroBruto = await sock.signalRepository.lidMapping.getPNForLID(lidBruto);
+            } catch (_) {}
+        }
+
+        const numeroLimpo = numeroBruto ? numeroBruto.split('@')[0].split(':')[0] : 'Não encontrado';
+        const lidLimpo = lidBruto ? lidBruto.split('@')[0].split(':')[0] : 'Não encontrado';
+
+        const msgTeste = `🧪 *TESTE DE IDENTIFICAÇÃO*\n\n` +
+                         `📱 *Número:* \`${numeroLimpo}\`\n` +
+                         `🔑 *LID:* \`${lidLimpo}\``;
+
+        await sock.sendMessage(from, { text: msgTeste }, { quoted: m });
+        return true;
+    }
+
     return false;
 }
 

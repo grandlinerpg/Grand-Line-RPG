@@ -1,53 +1,12 @@
-/* TÍTULO */
-
-.guide-title{
-  text-align:center;
-
-  margin-top:60px;
-  margin-bottom:35px;
-
-  padding:0 20px;
-}
-
-.guide-title h1{
-  font-family:'Cinzel', serif;
-
-  font-size:44px;
-  font-weight:700;
-
-  color:#f6d365;
-
-  letter-spacing:2px;
-
-  text-shadow:2px 2px 6px rgba(0,0,0,0.8);
-
-  margin-bottom:12px;
-}
-
-.guide-title p{
-  font-family:'Cinzel', serif;
-
-  color:#f5e6c8;
-
-  font-size:16px;
-
-  text-shadow:2px 2px 6px rgba(0,0,0,0.9);
-}
-
 /* CONTAINER */
 
 .guide-container{
   width:100%;
   max-width:1200px;
-
   margin:auto;
-
   display:grid;
-
   grid-template-columns:repeat(auto-fit, minmax(320px, 1fr));
-
   gap:25px;
-
   padding:20px 20px 60px;
 }
 
@@ -55,17 +14,11 @@
 
 .guide-card{
   background:rgba(0,0,0,0.45);
-
   border:1px solid rgba(255,215,120,0.2);
-
   border-radius:20px;
-
   padding:28px;
-
   backdrop-filter:blur(6px);
-
   transition:0.3s;
-
   box-shadow:0 8px 20px rgba(0,0,0,0.35);
 }
 
@@ -76,7 +29,6 @@
 
 .legendary-card{
   border-color:rgba(255,215,120,0.45);
-
   box-shadow:
     0 0 20px rgba(255,215,120,0.12),
     0 8px 20px rgba(0,0,0,0.35);
@@ -93,9 +45,7 @@
 .chest-icon img{
   width:120px;
   height:auto;
-
   object-fit:contain;
-
   filter:drop-shadow(0 0 12px rgba(255,215,120,0.18));
 }
 
@@ -103,13 +53,9 @@
 
 .guide-card h2{
   text-align:center;
-
   font-family:'Cinzel', serif;
-
   font-size:28px;
-
   color:#f6d365;
-
   margin-bottom:15px;
 }
 
@@ -117,11 +63,8 @@
 
 .guide-card p{
   text-align:center;
-
   color:#ddd;
-
   line-height:1.7;
-
   margin-bottom:22px;
 }
 
@@ -137,15 +80,10 @@
   display:flex;
   justify-content:space-between;
   align-items:center;
-
   background:rgba(255,255,255,0.04);
-
   border-radius:12px;
-
   padding:12px 15px;
-
   color:#f3e1b4;
-
   font-size:15px;
 }
 
@@ -158,47 +96,32 @@
 .obtain-section{
   width:100%;
   max-width:1000px;
-
   margin:auto;
-
   padding:0 20px 70px;
 }
 
 .obtain-section h2{
   text-align:center;
-
   font-family:'Cinzel', serif;
-
   font-size:36px;
-
   color:#f6d365;
-
   margin-bottom:25px;
-
   text-shadow:2px 2px 6px rgba(0,0,0,0.8);
 }
 
 .obtain-box{
   background:rgba(0,0,0,0.45);
-
   border:1px solid rgba(255,215,120,0.2);
-
   border-radius:18px;
-
   padding:30px;
-
   backdrop-filter:blur(6px);
-
   box-shadow:0 8px 20px rgba(0,0,0,0.35);
 }
 
 .obtain-box p{
   color:#ddd;
-
   line-height:1.8;
-
   margin-bottom:14px;
-
   font-size:16px;
 }
 

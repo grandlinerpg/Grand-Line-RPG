@@ -99,10 +99,10 @@ async function iniciarRodada(chatJid, sock) {
     const msgRodada =
         `🌊 *ROTA MARÍTIMA — RODADA ${jogo.rodadaAtual}/${MAX_RODADAS}* 🌊\n\n` +
         `${avisoEntrada}\n\n` +
-        `1️⃣ *Norte* ➔ \`!ir norte\` (ou \`!ir 1\`)\n` +
-        `2️⃣ *Sul* ➔ \`!ir sul\` (ou \`!ir 2\`)\n` +
-        `3️⃣ *Leste* ➔ \`!ir leste\` (ou \`!ir 3\`)\n` +
-        `4️⃣ *Oeste* ➔ \`!ir oeste\` (ou \`!ir 4\`)`;
+        `1️⃣ *Norte* ➔ !ir norte)\n` +
+        `2️⃣ *Sul* ➔ !ir sul\n` +
+        `3️⃣ *Leste* ➔ !ir leste\n` +
+        `4️⃣ *Oeste* ➔ !ir oeste`;
 
     await sock.sendMessage(chatJid, { text: msgRodada });
 

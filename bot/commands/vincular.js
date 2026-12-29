@@ -143,25 +143,16 @@ async function handleVincularCommands(sock, m, text, from) {
     }
 
     // =========================
-    // !DESVINCULAR <PERSONAGEM> [@JOGADOR]
+    // !DESVINCULAR <PERSONAGEM>
     // =========================
     if (text.startsWith('!desvincular')) {
-        const mencionados = m.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-        const jidMarcado = mencionados[0] || null;
-
-        const args = text
-            .split(' ')
-            .slice(1)
-            .filter(arg => arg && !arg.startsWith('@'));
-
-        const buscaNome = args.join(' ').trim().toLowerCase();
+        const buscaNome = text.split(' ').slice(1).filter(Boolean).join(' ').trim().toLowerCase();
 
         if (!buscaNome) {
             const msgAjuda = `❌ *Uso incorreto do comando!*\n\n` +
                              `📌 *Como usar:*\n` +
-                             `• !desvincular <PERSONAGEM>\n` +
-                             `• !desvincular <PERSONAGEM> @jogador\n\n` +
-                             `💡 *Exemplo:* !desvincular Luffy @jogador`;
+                             `• !desvincular <PERSONAGEM>\n\n` +
+                             `💡 *Exemplo:* !desvincular Luffy`;
             await sock.sendMessage(from, { text: msgAjuda }, { quoted: m });
             return true;
         }
@@ -184,23 +175,6 @@ async function handleVincularCommands(sock, m, text, from) {
 
             const playerData = playersData[targetUid];
             const nomeChar = playerData?.character?.charName || playerData?.nome || 'Combatente';
-
-            // Se marcou alguém, confere se o jogador marcado é realmente quem está vinculado na ficha
-            if (jidMarcado) {
-                const { numero: numMarcado, lid: lidMarcado } = await extrairNumeroELid(sock, m, from, jidMarcado);
-                const numExistente = String(playerData?.number?.n || '').trim();
-                const lidExistente = String(playerData?.number?.LID || '').trim();
-
-                const bateNumero = numMarcado && numExistente && numMarcado === numExistente;
-                const bateLid = lidMarcado && lidExistente && lidMarcado === lidExistente;
-
-                if ((numExistente || lidExistente) && !bateNumero && !bateLid) {
-                    await sock.sendMessage(from, {
-                        text: `⚠️ O jogador marcado não está vinculado à ficha de *${nomeChar}*.`
-                    }, { quoted: m });
-                    return true;
-                }
-            }
 
             await axios.patch(`${FIREBASE_URL}/players/${targetUid}/number.json`, {
                 n: '',

@@ -27,47 +27,18 @@
 
   <!-- TÍTULO -->
   <section class="guide-title">
-
     <h1>BAÚS DO TESOURO</h1>
-
     <p>
       Tesouros escondidos espalhados pelos mares do Grand Line.
     </p>
-
   </section>
 
   <!-- BAÚS (DINÂMICO) -->
   <main class="guide-container" id="baus-container">
-    <!-- Os baús serão injetados aqui dinamicamente via Firebase -->
     <div class="guide-card">
-      <p style="text-align: center; color: #fff;">Carregando baús do tesouro...</p>
+      <p style="text-align: center; color: #fff4d6; margin: 0;">Carregando baús do tesouro...</p>
     </div>
   </main>
-
-  <!-- FORMAS DE OBTER -->
-  <section class="obtain-section">
-
-    <h2>Formas de Obter</h2>
-
-    <div class="obtain-box">
-
-      <p>
-        Os Baús do Tesouro aparecem aleatoriamente pelo mapa todos os dias.
-      </p>
-
-      <p>
-        Facções e jogadores podem disputar os baús durante eventos,
-        explorações e confrontos marítimos.
-      </p>
-
-      <p>
-        Após a obtenção do baú, a facção vencedora decide qual membro
-        receberá a recompensa encontrada.
-      </p>
-
-    </div>
-
-  </section>
 
   <script>
     function voltar(){
@@ -109,7 +80,7 @@
         ]);
 
         if (!bausSnap.exists()) {
-          container.innerHTML = `<p style="text-align: center; color: #fff;">Nenhum baú encontrado.</p>`;
+          container.innerHTML = `<p style="text-align: center; color: #fff4d6;">Nenhum baú encontrado.</p>`;
           return;
         }
 
@@ -127,18 +98,16 @@
         }
 
         const bausData = bausSnap.val();
-        container.innerHTML = ''; // Limpa o "Carregando..."
+        container.innerHTML = '';
 
         // Percorre cada baú (ex: bau1, bau2, bau3)
         Object.entries(bausData).forEach(([idBau, bau]) => {
           const card = document.createElement('div');
           
-          // Adiciona classe de destaque se for lendário ou baseada no nome/id
           const isLendario = idBau === 'bau3' || (bau.nome && bau.nome.toLowerCase().includes('lendário'));
           card.className = `guide-card ${isLendario ? 'legendary-card' : ''}`;
           card.setAttribute('data-chest', idBau);
 
-          // Imagem do baú (se houver no nó do baú, senão usa padrão do Cloudinary ou emoji)
           let imgHtml = '';
           if (bau.img) {
             imgHtml = `<img src="${CLOUD + bau.img}.png" onerror="this.src='https://res.cloudinary.com/djh45admn/image/upload/v1778432201/ba%C3%BA-comum.png'">`;
@@ -146,7 +115,6 @@
             imgHtml = `<img src="https://res.cloudinary.com/djh45admn/image/upload/v1778432201/ba%C3%BA-comum.png">`;
           }
 
-          // Informação de Dinheiro (Berries)
           let dinheiroHtml = '';
           if (bau.dinheiro && typeof bau.dinheiro === 'object') {
             const minFormatado = Number(bau.dinheiro.min || 0).toLocaleString('pt-BR');
@@ -159,7 +127,6 @@
             `;
           }
 
-          // Informação de Probabilidade de Item
           let probHtml = '';
           if (bau.prob !== undefined && bau.prob !== null) {
             probHtml = `
@@ -170,11 +137,9 @@
             `;
           }
 
-          // Monta a lista de drops dinamicamente
           let dropsHtml = '';
           if (bau.drops && typeof bau.drops === 'object') {
             for (const [idItemDrop, porcentagem] of Object.entries(bau.drops)) {
-              // Pega o nome real do item no catálogo de itens, ou usa o próprio ID se não achar
               const itemInfo = mapaItens[idItemDrop];
               const nomeExibicao = itemInfo ? itemInfo.nome : idItemDrop;
 

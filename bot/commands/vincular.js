@@ -1,63 +1,99 @@
 const axios = require('axios');
 const { FIREBASE_URL } = require('../index');
 
+async function extrairNumeroELid(sock, m, from, jidMarcado = null) {
+    let numeroBruto = null;
+    let lidBruto = null;
+
+    if (jidMarcado) {
+        numeroBruto = jidMarcado.endsWith('@s.whatsapp.net') ? jidMarcado : null;
+        lidBruto = jidMarcado.endsWith('@lid') ? jidMarcado : null;
+    } else {
+        const candidatosJid = [
+            m.key?.participant,
+            m.key?.participantAlt,
+            m.key?.remoteJid,
+            m.key?.remoteJidAlt
+        ].filter(Boolean);
+
+        numeroBruto = candidatosJid.find(jid => jid.endsWith('@s.whatsapp.net')) || null;
+        lidBruto = candidatosJid.find(jid => jid.endsWith('@lid')) || null;
+    }
+
+    // 1. Fallback pelo lidMapping do Baileys
+    if (!lidBruto && numeroBruto && sock?.signalRepository?.lidMapping?.getLIDForPN) {
+        try {
+            lidBruto = await sock.signalRepository.lidMapping.getLIDForPN(numeroBruto);
+        } catch (_) {}
+    }
+
+    if (!numeroBruto && lidBruto && sock?.signalRepository?.lidMapping?.getPNForLID) {
+        try {
+            numeroBruto = await sock.signalRepository.lidMapping.getPNForLID(lidBruto);
+        } catch (_) {}
+    }
+
+    // 2. Fallback pelos metadados do grupo (útil para marcações)
+    if ((!numeroBruto || !lidBruto) && jidMarcado && from.endsWith('@g.us')) {
+        try {
+            const meta = await sock.groupMetadata(from);
+            const p = meta.participants.find(
+                x => x.id === jidMarcado || x.lid === jidMarcado || x.phoneNumber === jidMarcado
+            );
+            if (p) {
+                if (!numeroBruto && p.phoneNumber) numeroBruto = p.phoneNumber;
+                if (!numeroBruto && p.id?.endsWith('@s.whatsapp.net')) numeroBruto = p.id;
+                if (!lidBruto && p.lid) lidBruto = p.lid;
+                if (!lidBruto && p.id?.endsWith('@lid')) lidBruto = p.id;
+            }
+        } catch (_) {}
+    }
+
+    return {
+        numero: numeroBruto ? numeroBruto.split('@')[0].split(':')[0] : null,
+        lid: lidBruto ? lidBruto.split('@')[0].split(':')[0] : null
+    };
+}
+
 async function handleVincularCommands(sock, m, text, from) {
     // =========================
-    // !VINCULAR <PERSONAGEM>
+    // !VINCULAR <PERSONAGEM> [@JOGADOR]
     // =========================
     if (text.startsWith('!vincular')) {
-        const args = text.split(' ').slice(1).filter(Boolean);
+        const mencionados = m.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        const jidMarcado = mencionados[0] || null;
 
-        if (args.length === 0) {
+        // Remove o comando e qualquer @menção do texto para isolar o nome do personagem
+        const args = text
+            .split(' ')
+            .slice(1)
+            .filter(arg => arg && !arg.startsWith('@'));
+
+        const buscaNome = args.join(' ').trim().toLowerCase();
+
+        if (!buscaNome) {
             const msgAjuda = `❌ *Uso incorreto do comando!*\n\n` +
                              `📌 *Como usar:*\n` +
-                             `• !vincular <PERSONAGEM>\n\n` +
-                             `💡 *Exemplo:* !vincular Luffy`;
+                             `• !vincular <PERSONAGEM>\n` +
+                             `• !vincular <PERSONAGEM> @jogador\n\n` +
+                             `💡 *Exemplo:* !vincular Luffy @jogador`;
             await sock.sendMessage(from, { text: msgAjuda }, { quoted: m });
             return true;
         }
 
-        const buscaNome = args.join(' ').trim().toLowerCase();
-
         try {
-            // 1. Extrai número e LID dos metadados da mensagem
-            const candidatosJid = [
-                m.key?.participant,
-                m.key?.participantAlt,
-                m.key?.remoteJid,
-                m.key?.remoteJidAlt
-            ].filter(Boolean);
+            const { numero: numeroLimpo, lid: lidResgatado } = await extrairNumeroELid(sock, m, from, jidMarcado);
 
-            let numeroBruto = candidatosJid.find(jid => jid.endsWith('@s.whatsapp.net'));
-            let lidBruto = candidatosJid.find(jid => jid.endsWith('@lid'));
-
-            // 2. Fallback pelo lidMapping do Baileys
-            if (!lidBruto && numeroBruto && sock?.signalRepository?.lidMapping?.getLIDForPN) {
-                try {
-                    lidBruto = await sock.signalRepository.lidMapping.getLIDForPN(numeroBruto);
-                } catch (_) {}
-            }
-
-            if (!numeroBruto && lidBruto && sock?.signalRepository?.lidMapping?.getPNForLID) {
-                try {
-                    numeroBruto = await sock.signalRepository.lidMapping.getPNForLID(lidBruto);
-                } catch (_) {}
-            }
-
-            if (!numeroBruto || !lidBruto) {
+            if (!numeroLimpo || !lidResgatado) {
                 await sock.sendMessage(from, {
-                    text: '❌ Não foi possível identificar automaticamente o seu *Número* e *LID* nesta mensagem. Tente enviar o comando novamente dentro de um grupo.'
+                    text: '❌ Não foi possível identificar automaticamente o *Número* e *LID*. Tente enviar o comando novamente dentro de um grupo.'
                 }, { quoted: m });
                 return true;
             }
 
-            const numeroLimpo = numeroBruto.split('@')[0].split(':')[0];
-            const lidResgatado = lidBruto.split('@')[0].split(':')[0];
-
             const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
             const playersData = playersRes.data || {};
 
-            // Busca o personagem no Firebase pelo nome
             const targetUid = Object.keys(playersData).find(uid => {
                 const charName = playersData[uid]?.character?.charName || playersData[uid]?.nome || '';
                 return charName.toLowerCase() === buscaNome;
@@ -74,7 +110,7 @@ async function handleVincularCommands(sock, m, text, from) {
             const playerData = playersData[targetUid];
             const nomeChar = playerData?.character?.charName || playerData?.nome || 'Combatente';
 
-            // Bloqueia vínculo por cima se já existir número ou LID registrado
+            // Trava definitiva: não permite vincular por cima
             const numExistente = String(playerData?.number?.n || '').trim();
             const lidExistente = String(playerData?.number?.LID || '').trim();
 
@@ -88,7 +124,6 @@ async function handleVincularCommands(sock, m, text, from) {
                 return true;
             }
 
-            // Salva no Firebase: número (n) e LID resgatados automaticamente
             await axios.patch(`${FIREBASE_URL}/players/${targetUid}/number.json`, {
                 n: numeroLimpo,
                 LID: lidResgatado
@@ -108,21 +143,28 @@ async function handleVincularCommands(sock, m, text, from) {
     }
 
     // =========================
-    // !DESVINCULAR <PERSONAGEM>
+    // !DESVINCULAR <PERSONAGEM> [@JOGADOR]
     // =========================
     if (text.startsWith('!desvincular')) {
-        const args = text.split(' ').slice(1).filter(Boolean);
+        const mencionados = m.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        const jidMarcado = mencionados[0] || null;
 
-        if (args.length === 0) {
+        const args = text
+            .split(' ')
+            .slice(1)
+            .filter(arg => arg && !arg.startsWith('@'));
+
+        const buscaNome = args.join(' ').trim().toLowerCase();
+
+        if (!buscaNome) {
             const msgAjuda = `❌ *Uso incorreto do comando!*\n\n` +
                              `📌 *Como usar:*\n` +
-                             `• !desvincular <PERSONAGEM>\n\n` +
-                             `💡 *Exemplo:* !desvincular Luffy`;
+                             `• !desvincular <PERSONAGEM>\n` +
+                             `• !desvincular <PERSONAGEM> @jogador\n\n` +
+                             `💡 *Exemplo:* !desvincular Luffy @jogador`;
             await sock.sendMessage(from, { text: msgAjuda }, { quoted: m });
             return true;
         }
-
-        const buscaNome = args.join(' ').trim().toLowerCase();
 
         try {
             const playersRes = await axios.get(`${FIREBASE_URL}/players.json`);
@@ -143,6 +185,23 @@ async function handleVincularCommands(sock, m, text, from) {
             const playerData = playersData[targetUid];
             const nomeChar = playerData?.character?.charName || playerData?.nome || 'Combatente';
 
+            // Se marcou alguém, confere se o jogador marcado é realmente quem está vinculado na ficha
+            if (jidMarcado) {
+                const { numero: numMarcado, lid: lidMarcado } = await extrairNumeroELid(sock, m, from, jidMarcado);
+                const numExistente = String(playerData?.number?.n || '').trim();
+                const lidExistente = String(playerData?.number?.LID || '').trim();
+
+                const bateNumero = numMarcado && numExistente && numMarcado === numExistente;
+                const bateLid = lidMarcado && lidExistente && lidMarcado === lidExistente;
+
+                if ((numExistente || lidExistente) && !bateNumero && !bateLid) {
+                    await sock.sendMessage(from, {
+                        text: `⚠️ O jogador marcado não está vinculado à ficha de *${nomeChar}*.`
+                    }, { quoted: m });
+                    return true;
+                }
+            }
+
             await axios.patch(`${FIREBASE_URL}/players/${targetUid}/number.json`, {
                 n: '',
                 LID: ''
@@ -157,63 +216,6 @@ async function handleVincularCommands(sock, m, text, from) {
         } catch (e) {
             await sock.sendMessage(from, { text: '❌ Ocorreu um erro ao tentar desvincular os dados no Firebase.' }, { quoted: m });
         }
-        return true;
-    }
-
-    // =========================
-    // !TESTE @JOGADOR
-    // =========================
-    if (text.startsWith('!teste')) {
-        const mencionados = m.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-        const jidMarcado = mencionados[0];
-
-        if (!jidMarcado) {
-            await sock.sendMessage(from, {
-                text: '❌ Marque um jogador para testar.\n💡 *Exemplo:* !teste @Jogador'
-            }, { quoted: m });
-            return true;
-        }
-
-        let numeroBruto = jidMarcado.endsWith('@s.whatsapp.net') ? jidMarcado : null;
-        let lidBruto = jidMarcado.endsWith('@lid') ? jidMarcado : null;
-
-        // 1. Tenta completar pelo lidMapping do Baileys
-        if (!numeroBruto && lidBruto && sock?.signalRepository?.lidMapping?.getPNForLID) {
-            try {
-                numeroBruto = await sock.signalRepository.lidMapping.getPNForLID(lidBruto);
-            } catch (_) {}
-        }
-
-        if (!lidBruto && numeroBruto && sock?.signalRepository?.lidMapping?.getLIDForPN) {
-            try {
-                lidBruto = await sock.signalRepository.lidMapping.getLIDForPN(numeroBruto);
-            } catch (_) {}
-        }
-
-        // 2. Fallback: busca nos metadados do grupo
-        if ((!numeroBruto || !lidBruto) && from.endsWith('@g.us')) {
-            try {
-                const meta = await sock.groupMetadata(from);
-                const p = meta.participants.find(
-                    x => x.id === jidMarcado || x.lid === jidMarcado || x.phoneNumber === jidMarcado
-                );
-                if (p) {
-                    if (!numeroBruto && p.phoneNumber) numeroBruto = p.phoneNumber;
-                    if (!numeroBruto && p.id?.endsWith('@s.whatsapp.net')) numeroBruto = p.id;
-                    if (!lidBruto && p.lid) lidBruto = p.lid;
-                    if (!lidBruto && p.id?.endsWith('@lid')) lidBruto = p.id;
-                }
-            } catch (_) {}
-        }
-
-        const numeroLimpo = numeroBruto ? numeroBruto.split('@')[0].split(':')[0] : 'Não encontrado';
-        const lidLimpo = lidBruto ? lidBruto.split('@')[0].split(':')[0] : 'Não encontrado';
-
-        const msgTeste = `🧪 *TESTE DE MARCAÇÃO*\n\n` +
-                         `📱 *Número:* \`${numeroLimpo}\`\n` +
-                         `🔑 *LID:* \`${lidLimpo}\``;
-
-        await sock.sendMessage(from, { text: msgTeste }, { quoted: m });
         return true;
     }
 

@@ -3,13 +3,9 @@
 .modal-img{
   width:150px;
   height:150px;
-
   object-fit:contain;
-
   border-radius:10px;
-
   margin-bottom:10px;
-
   border:none;
 }
 
@@ -38,50 +34,30 @@
 }
 
 #category-select{
-
     width:260px;
-
     padding:10px 16px;
-
     border:2px solid rgba(255,255,255,.2);
-
     border-radius:8px;
-
     background:rgba(20,20,20,.85);
-
     color:#fff;
-
     font-family:'Cinzel',serif;
-
     font-size:15px;
-
     cursor:pointer;
-
     outline:none;
-
 }
 
 #category-select:focus{
-
     border-color:#d8b66b;
-
 }
 
 .item-emoji{
-
     width:54px;
     height:54px;
-
     display:flex;
-
     align-items:center;
     justify-content:center;
-
     font-size:36px;
-
     flex-shrink:0;
-
     user-select:none;
-
 }
 

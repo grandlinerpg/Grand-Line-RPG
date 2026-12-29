@@ -64,17 +64,16 @@
 }
 
 /* MOLDURA 3:2 LISTA */
+/* MOLDURA 3:2 LISTA */
 .item img {
-  width: 56px;
+  width: 84px;
   height: 56px;
-  object-fit: contain;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
+  object-fit: cover;
+  border: 2px solid #f6d365;
+  border-radius: 8px;
+  box-shadow: 0 0 10px rgba(246, 211, 101, 0.22), 0 3px 8px rgba(0, 0, 0, 0.75);
   flex-shrink: 0;
 }
-
 .item span {
   font-family: 'Cinzel', serif;
   font-weight: 700;

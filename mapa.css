@@ -206,6 +206,11 @@
    MOBILE
 ========================= */
 @media (max-width: 700px) {
+
+   .label-forca {
+    display: none;
+  }
+   
   .ilhas-list,
   .jogadores-ilhas-list {
     padding: 8px 12px 45px;
